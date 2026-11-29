@@ -31,6 +31,7 @@ import torch
 from ml.cv import baselines, dataset, metrics, preprocess, selection, sources, train
 from ml.cv.labels import CLASSES
 from ml.cv.report import table
+from ml.scripts.run_train_cv import SEEDS
 
 MODEL_VERSION = "cv-eye-v1"
 
@@ -119,27 +120,27 @@ def main() -> int:
     for folder in ("models", "figures", "history"):
         (out / folder).mkdir(parents=True, exist_ok=True)
 
-    summary_path = dataset.find_one(args.inputs, "train_summary.json")
-    summary = json.loads(summary_path.read_text())
-    if not summary["complete"]:
-        raise SystemExit("pelatihan belum selesai; lanjutkan dulu dengan --resume")
-    runs_dir = summary_path.parent / "runs"
+    summary_paths = sorted(args.inputs.rglob("train_summary.json"))
+    summaries = [json.loads(path.read_text()) for path in summary_paths]
+    expected = {(a, s) for a in train.ARCHITECTURES for s in SEEDS}
+    runs = selection.combine_summaries(summaries, expected)
+    run_dirs = {
+        (done.parent.name): done.parent for done in args.inputs.rglob("runs/*/done.json")
+    }
 
     fish = dataset.load_fish_eyes(args.inputs, args.workdir)
     rejected = set(pd.read_csv(args.rejected)["file"]) if args.rejected else set()
     dafif = dataset.load_dafif(args.inputs, rejected)
     parts = {name: group.reset_index(drop=True) for name, group in fish.groupby("split")}
-    if summary["smoke"]:
-        parts = {name: group.sample(min(len(group), 96), random_state=0) for name, group in parts.items()}
     early = dafif[dafif["in_c_day_range"].astype(bool)].reset_index(drop=True)
     frames = {"validation": parts["validation"], "test": parts["test"], "dafif": dafif, "dafif_1_6": early}
     targets = {name: frame["target"].to_numpy() for name, frame in frames.items()}
 
-    chosen = selection.select_run(summary["runs"])
+    chosen = selection.select_run(runs)
     arch, seed = chosen["arch"], chosen["seed"]
     per_seed = {}
-    for run in (r for r in summary["runs"] if r["arch"] == arch):
-        per_seed[run["seed"]] = logits_for(runs_dir / f"{arch}_seed{run['seed']}", arch, frames, device)
+    for run in (r for r in runs if r["arch"] == arch):
+        per_seed[run["seed"]] = logits_for(run_dirs[f"{arch}_seed{run['seed']}"], arch, frames, device)
     logits = per_seed[seed]
 
     temperature = metrics.fit_temperature(logits["validation"], targets["validation"])
@@ -178,7 +179,7 @@ def main() -> int:
 
     model_file = f"{MODEL_VERSION}.onnx"
     difference = export_onnx(
-        runs_dir / f"{arch}_seed{seed}", arch, out / "models" / model_file, parts["test"].head(16)
+        run_dirs[f"{arch}_seed{seed}"], arch, out / "models" / model_file, parts["test"].head(16)
     )
     if difference > 1e-3:
         raise SystemExit(f"keluaran ONNX berbeda dari PyTorch: {difference}")
@@ -194,7 +195,7 @@ def main() -> int:
         "temperature": temperature,
         "low_confidence_threshold": threshold,
         "trained_on": date.today().isoformat(),
-        "train_git_ref": summary["git_ref"],
+        "train_git_ref": next(r["git_ref"] for r in runs if (r["arch"], r["seed"]) == (arch, seed)),
         "evaluation_git_ref": os.environ.get("KRIO_REF"),
         "datasets": {
             source.key: {"doi": source.doi, "license": source.license}
@@ -210,9 +211,9 @@ def main() -> int:
     (out / "cv_metrics.json").write_text(
         json.dumps({"selection": chosen, "results": results, "calibration": calibration}, indent=2) + "\n"
     )
-    for run in summary["runs"]:
+    for run in runs:
         name = f"{run['arch']}_seed{run['seed']}"
-        shutil.copy(runs_dir / name / "history.json", out / "history" / f"{name}.json")
+        shutil.copy(run_dirs[name] / "history.json", out / "history" / f"{name}.json")
 
     confusion_figure(
         {"Uji C": results["test"][MODEL_VERSION]["confusion"], "Ujian luar D": results["dafif"][MODEL_VERSION]["confusion"]},
@@ -220,7 +221,7 @@ def main() -> int:
     )
 
     seed_rows = []
-    for run in sorted(summary["runs"], key=lambda r: (r["arch"], r["seed"])):
+    for run in runs:
         seed_rows.append(
             [
                 run["arch"], run["seed"], run["best"]["stage"], run["best"]["epoch"],

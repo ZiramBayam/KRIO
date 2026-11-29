@@ -3,7 +3,8 @@
 
 2 arsitektur x 3 seed. Checkpoint ditulis tiap epoch di <output>/runs/<run>/.
 Bila run Kaggle terputus, lampirkan keluarannya lalu jalankan lagi dengan
---resume: run yang selesai dilewati dan run yang terputus dilanjutkan.
+--resume: run yang selesai dilewati dan run yang terputus dilanjutkan. Dengan
+--arch dan --seed, run dapat dibagi ke beberapa notebook paralel.
 """
 from __future__ import annotations
 
@@ -39,12 +40,13 @@ def main() -> int:
     parser.add_argument("--max-hours", type=float, default=11.0)
     parser.add_argument("--smoke", action="store_true", help="uji cepat: sedikit data, 1 seed")
     parser.add_argument("--arch", action="append", choices=train.ARCHITECTURES)
+    parser.add_argument("--seed", action="append", type=int, choices=SEEDS, help="untuk run paralel")
     args = parser.parse_args()
     deadline = time.monotonic() + args.max_hours * 3600
 
     frame = dataset.load_fish_eyes(args.inputs, args.workdir)
     parts = {name: group.reset_index(drop=True) for name, group in frame.groupby("split")}
-    settings, seeds = train.Settings(), SEEDS
+    settings, seeds = train.Settings(), tuple(args.seed or SEEDS)
     if args.smoke:
         parts = {name: group.sample(min(len(group), 96), random_state=0) for name, group in parts.items()}
         settings, seeds = train.Settings(head_epochs=1, finetune_epochs=1, batch_size=32), SEEDS[:1]

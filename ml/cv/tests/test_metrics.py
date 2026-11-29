@@ -14,7 +14,7 @@ from ml.cv.metrics import (
     softmax,
     summarize,
 )
-from ml.cv.selection import passes, select_run
+from ml.cv.selection import combine_summaries, passes, select_run
 
 
 class MetrikTest(unittest.TestCase):
@@ -72,6 +72,23 @@ class BaselineTest(unittest.TestCase):
         y = np.array([0, 1, 2] * 4)
         model = HsvClassifier().fit(x, y, x, y, lambda a, b: float((a == b).mean()))
         self.assertEqual(model.predict(x[:3]).tolist(), [0, 1, 2])
+
+
+class GabungRingkasanTest(unittest.TestCase):
+    def _summary(self, seed, smoke=False):
+        return {"smoke": smoke, "git_ref": "abc", "runs": [{"arch": "mobilenet_v2", "seed": seed}]}
+
+    def test_run_paralel_digabung(self):
+        runs = combine_summaries(
+            [self._summary(43), self._summary(42)], {("mobilenet_v2", 42), ("mobilenet_v2", 43)}
+        )
+        self.assertEqual([r["seed"] for r in runs], [42, 43])
+        self.assertEqual(runs[0]["git_ref"], "abc")
+
+    def test_run_hilang_ganda_atau_uji_cepat_ditolak(self):
+        for summaries in ([self._summary(42)], [self._summary(42)] * 2, [self._summary(43, smoke=True)]):
+            with self.assertRaises(ValueError):
+                combine_summaries(summaries, {("mobilenet_v2", 42), ("mobilenet_v2", 43)})
 
 
 class PemilihanTest(unittest.TestCase):

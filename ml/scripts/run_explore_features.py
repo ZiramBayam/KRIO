@@ -37,7 +37,8 @@ def extract(name: str, paths: list[str], view: str) -> np.ndarray:
     import torch
 
     options = {"img_size": 224} if "dinov2" in name else {}
-    model = timm.create_model(name, pretrained=True, num_classes=0, **options).eval().cuda()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = timm.create_model(name, pretrained=True, num_classes=0, **options).eval().to(device)
     config = timm.data.resolve_model_data_config(model)
     mean = torch.tensor(config["mean"]).view(1, 3, 1, 1)
     std = torch.tensor(config["std"]).view(1, 3, 1, 1)
@@ -48,8 +49,8 @@ def extract(name: str, paths: list[str], view: str) -> np.ndarray:
             with Image.open(path) as image:
                 batch.append(np.asarray(apply_view(image, view), dtype=np.float32) / 255.0)
         tensor = (torch.from_numpy(np.stack(batch)).permute(0, 3, 1, 2) - mean) / std
-        with torch.inference_mode(), torch.autocast("cuda"):
-            rows.append(model(tensor.cuda()).float().cpu().numpy())
+        with torch.inference_mode(), torch.autocast(device, enabled=device == "cuda"):
+            rows.append(model(tensor.to(device)).float().cpu().numpy())
     return np.concatenate(rows)
 
 

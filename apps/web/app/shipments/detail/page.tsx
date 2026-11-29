@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { RouteLine } from "@/components/RouteLine";
@@ -12,7 +13,7 @@ import { BackendPendingNotice } from "@/components/BackendPendingNotice";
 import { mockShelfLife } from "@/lib/mockShelfLife";
 import { HeroBanner } from "@/components/HeroBanner";
 import { api, type Alert, type Reading, type Shipment } from "@/lib/api";
-import { alertStatus, clock, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
+import { clock, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
 import { finishShipment, isActiveShipment, overlayShipments, useShipmentOverlay } from "@/lib/mockShipmentActions";
 import { usePoll } from "@/lib/usePoll";
 
@@ -98,7 +99,7 @@ function Detail() {
           {!alerts.data && !alerts.error && <div className="skeleton" />}
           {alerts.data && !alerts.error && mine.length === 0 && <div className="note">Belum ada peringatan terkait pengiriman ini.</div>}
           <div className="rows">{mine.map((a) => <div className="row" key={a.id}>
-            <StatusBadge status={alertStatus(a)} />
+            <AlertBadge alert={a} />
             <div><div className="row-title">{KIND_LABEL[a.kind] ?? a.kind}</div><div className="row-sub">{a.message}</div></div>
             <div className="muted">{stamp(a.raised_at)}</div><div className="muted">{a.resolved_at ? "Selesai" : "Aktif"}</div>
           </div>)}</div>

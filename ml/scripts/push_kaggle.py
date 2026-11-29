@@ -37,6 +37,7 @@ class Job:
 JOBS: dict[str, Job] = {
     "eda-dataset-a": Job("01_eda_dataset_a.ipynb"),
     "train-forecast": Job("02_train_forecast.ipynb"),
+    "calibrate-anomaly": Job("03_calibrate_anomaly.ipynb"),
 }
 
 

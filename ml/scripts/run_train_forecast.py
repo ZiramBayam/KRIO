@@ -117,6 +117,20 @@ def build_report(results: list[train.HorizonResult], sizes: dict[str, int]) -> s
             f"- Horizon {r.horizon_min} menit, keseluruhan: MAE LightGBM {comparison(r, 'keseluruhan')}.",
             f"- Horizon {r.horizon_min} menit, excursion: MAE LightGBM {comparison(r, 'excursion')}.",
         ]
+    also_met = [
+        f"{r.horizon_min} menit"
+        for r in results
+        if all(
+            r.test[v]["keseluruhan"]["mae"] <= train.TARGET_MAE_C[r.horizon_min]
+            for v in (train.PERSISTENCE_VERSION, train.NEWTON_VERSION)
+        )
+    ]
+    if also_met:
+        lines += [
+            "",
+            f"Catatan: pada horizon {', '.join(also_met)}, kedua baseline juga memenuhi target MAE, "
+            "sehingga tercapainya target belum menunjukkan nilai tambah model. Pembandingnya adalah baseline.",
+        ]
     lines += [
         "",
         "## Data dan split",

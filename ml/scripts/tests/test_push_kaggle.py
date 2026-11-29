@@ -17,7 +17,25 @@ class RenderNotebookTest(unittest.TestCase):
             render_notebook(json.dumps({"cells": []}), "abc123")
 
 
+class ArgumenTest(unittest.TestCase):
+    def test_argumen_disisipkan(self):
+        source = (NOTEBOOK_DIR / "05_prepare_dafif.ipynb").read_text(encoding="utf-8")
+        rendered = json.loads(render_notebook(source, "abc123", ["--limit", "12"]))
+        code = "".join("".join(cell["source"]) for cell in rendered["cells"])
+        self.assertIn('ARGS = ["--limit", "12"]', code)
+
+    def test_notebook_tanpa_baris_argumen_ditolak(self):
+        source = (NOTEBOOK_DIR / "01_eda_dataset_a.ipynb").read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            render_notebook(source, "abc123", ["--limit", "12"])
+
+
 class MetadataTest(unittest.TestCase):
+    def test_lanjutan_melampirkan_keluaran_dan_cpu_bisa_dipaksa(self):
+        metadata = kernel_metadata("u", "prepare-dafif", JOBS["prepare-dafif"], gpu=False, resume="prepare-dafif")
+        self.assertEqual(metadata["enable_gpu"], "false")
+        self.assertEqual(metadata["kernel_sources"], ["u/krio-prepare-dafif"])
+
     def test_kernel_selalu_privat(self):
         for name, job in JOBS.items():
             metadata = kernel_metadata("pengguna", name, job)

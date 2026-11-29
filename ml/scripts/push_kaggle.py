@@ -25,6 +25,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NOTEBOOK_DIR = REPO_ROOT / "ml" / "notebooks"
 REF_LINE = 'REF = "main"'
+ARGS_LINE = "ARGS = []"
 
 
 @dataclass(frozen=True)
@@ -38,11 +39,13 @@ JOBS: dict[str, Job] = {
     "eda-dataset-a": Job("01_eda_dataset_a.ipynb"),
     "train-forecast": Job("02_train_forecast.ipynb"),
     "calibrate-anomaly": Job("03_calibrate_anomaly.ipynb"),
+    "prepare-fish-eyes": Job("04_prepare_fish_eyes.ipynb"),
+    "prepare-dafif": Job("05_prepare_dafif.ipynb", gpu=True),
 }
 
 
-def render_notebook(source: str, ref: str) -> str:
-    """Ganti baris `REF = "main"` di sel kode dengan commit yang diminta."""
+def render_notebook(source: str, ref: str, extra_args: list[str] | None = None) -> str:
+    """Sisipkan commit pada baris `REF = "main"` dan argumen pada baris `ARGS = []`."""
     notebook = json.loads(source)
     replaced = 0
     for cell in notebook["cells"]:
@@ -52,11 +55,24 @@ def render_notebook(source: str, ref: str) -> str:
             replaced += 1
     if replaced != 1:
         raise ValueError(f"notebook harus punya tepat satu sel berisi {REF_LINE!r}")
+    if extra_args:
+        for cell in notebook["cells"]:
+            text = "".join(cell["source"])
+            if cell["cell_type"] == "code" and ARGS_LINE in text:
+                text = text.replace(ARGS_LINE, f"ARGS = {json.dumps(extra_args)}")
+                cell["source"] = text.splitlines(keepends=True)
+                break
+        else:
+            raise ValueError(f"notebook ini tidak menerima argumen ({ARGS_LINE!r} tidak ada)")
     return json.dumps(notebook, indent=1)
 
 
-def kernel_metadata(username: str, name: str, job: Job) -> dict:
+def kernel_metadata(
+    username: str, name: str, job: Job, *, gpu: bool | None = None, resume: str | None = None
+) -> dict:
+    """`resume` adalah slug kernel (tanpa awalan krio-) yang keluarannya dilampirkan."""
     slug = f"krio-{name}"
+    sources = list(job.kernel_sources) + ([resume] if resume else [])
     return {
         "id": f"{username}/{slug}",
         "title": slug,
@@ -64,10 +80,10 @@ def kernel_metadata(username: str, name: str, job: Job) -> dict:
         "language": "python",
         "kernel_type": "notebook",
         "is_private": "true",
-        "enable_gpu": str(job.gpu).lower(),
+        "enable_gpu": str(job.gpu if gpu is None else gpu).lower(),
         "enable_internet": "true",
         "dataset_sources": [],
-        "kernel_sources": [f"{username}/krio-{source}" for source in job.kernel_sources],
+        "kernel_sources": [f"{username}/krio-{source}" for source in sources],
         "competition_sources": [],
     }
 
@@ -98,6 +114,12 @@ def main() -> int:
     parser.add_argument("--username", default=os.environ.get("KAGGLE_USERNAME"))
     parser.add_argument("--kaggle", default=os.environ.get("KAGGLE_BIN", "kaggle"))
     parser.add_argument("--wait", action="store_true", help="tunggu sampai selesai")
+    parser.add_argument("--cpu", action="store_true", help="jalankan tanpa GPU")
+    parser.add_argument("--accelerator", help="mis. NvidiaTeslaT4")
+    parser.add_argument("--timeout", type=int, help="batas waktu run dalam detik")
+    parser.add_argument("--name", help="nama kernel lain, mis. untuk uji coba")
+    parser.add_argument("--resume", help="lanjutkan dari keluaran kernel ini (nama tanpa awalan krio-)")
+    parser.add_argument("--arg", action="append", default=[], help="argumen tambahan untuk skrip")
     parser.add_argument("--output", type=Path, help="unduh keluaran ke folder ini")
     args = parser.parse_args()
     if not args.username:
@@ -106,11 +128,20 @@ def main() -> int:
     job = JOBS[args.job]
     sha = pushed_commit()
     source = (NOTEBOOK_DIR / job.notebook).read_text(encoding="utf-8")
-    metadata = kernel_metadata(args.username, args.job, job)
+    metadata = kernel_metadata(
+        args.username, args.name or args.job, job, gpu=False if args.cpu else None, resume=args.resume
+    )
     with tempfile.TemporaryDirectory() as workdir:
-        Path(workdir, job.notebook).write_text(render_notebook(source, sha), encoding="utf-8")
+        Path(workdir, job.notebook).write_text(
+            render_notebook(source, sha, args.arg), encoding="utf-8"
+        )
         Path(workdir, "kernel-metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
-        print(run(args.kaggle, "kernels", "push", "-p", workdir))
+        options = []
+        if args.accelerator:
+            options += ["--accelerator", args.accelerator]
+        if args.timeout:
+            options += ["--timeout", str(args.timeout)]
+        print(run(args.kaggle, "kernels", "push", "-p", workdir, *options))
     print(f"commit {sha}")
 
     if args.wait or args.output:

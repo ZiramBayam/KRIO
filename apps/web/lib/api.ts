@@ -24,6 +24,11 @@ export type Alert = {
   severity: "info" | "warning" | "critical"; message: string; raised_at: string;
   resolved_at: string | null; acked_by: string | null;
 };
+export type ShelfLife = {
+  shipment_id: string; updated_at: string | null; accumulated_decay: number | null;
+  remaining_pct: number | null; projected_pct_60m: number | null; mkt_c: number | null;
+  projection_model_version: string | null;
+};
 export type SimEvent = { sim_s: number; at: string; text: string };
 export type Mode = "normal" | "excursion" | "door-open" | "offline";
 export type Simulation = {

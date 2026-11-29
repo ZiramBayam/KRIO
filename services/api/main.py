@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from services.alerting.scanner import scan
+from services.alerting.scanner import forecast_model, scan
 
 from . import auth, dashboard, simulation, telemetry
 from .db import transaction
@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 def scan_once():
+    # Muat model sebelum mengunci agar pemindaian pertama tidak menahan kunci lama.
+    forecast_model()
     conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=5)
     try:
         with conn, conn.cursor() as cur:

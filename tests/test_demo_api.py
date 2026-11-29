@@ -237,6 +237,16 @@ def test_emulator_http_to_postgres_to_devices(database):
             assert not thread.is_alive()
 
 
+def scan_now():
+    """Pemindaian yang pasti berjalan: scan_once dilewati selama pemindai terjadwal mengunci."""
+    for _ in range(200):
+        result = scan_once()
+        if result is not None:
+            return result
+        time.sleep(0.05)
+    pytest.fail("Alert scan never obtained its lock")
+
+
 def _replace_readings(database, code, temps, step_min=5):
     """Ganti pembacaan satu perangkat dengan deret yang berakhir sekarang."""
     end = datetime.now(timezone.utc).replace(microsecond=0)
@@ -263,8 +273,8 @@ def test_cooling_failure_and_door_opening_reach_shipment_timeline(client, databa
     )
     opened, opened_shipment = _replace_readings(database, "KRIO-0002", [2.0] * 30 + [7.0, 7.0, 2.0])
 
-    scan_once()
-    scan_once()
+    scan_now()
+    scan_now()
     listing = client.get("/api/alerts", headers=auth, params={"status": "all"}).json()
 
     failure = [a for a in listing if a["device_id"] == failing and "terduga" in a["message"]]
@@ -297,8 +307,8 @@ def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, datab
     original = scanner.forecast_model
     scanner.forecast_model = lambda: Rising()
     try:
-        scan_once()
-        scan_once()
+        scan_now()
+        scan_now()
     finally:
         scanner.forecast_model = original
     found = [a for a in client.get("/api/alerts", headers=auth).json()
@@ -347,13 +357,8 @@ def test_simulation_runs_scenario_through_ingest(client, database, monkeypatch):
     assert [e["text"] for e in state["events"]][:2] == ["Simulasi dimulai", "Pendingin berhenti bekerja"]
     assert client.get("/api/simulation", headers=other).json() is None
 
-    # scan_once dilewati bila pemindai terjadwal sedang memegang kunci, jadi diulang.
-    for _ in range(100):
-        scan_once()
-        active = client.get("/api/alerts", headers=auth).json()
-        if any(a["device_id"] == device["id"] and a["kind"] == "KEGAGALAN_PENDINGIN" for a in active):
-            break
-        time.sleep(0.05)
+    scan_now()
+    active = client.get("/api/alerts", headers=auth).json()
     assert any(a["device_id"] == device["id"] and a["kind"] == "KEGAGALAN_PENDINGIN" for a in active)
 
 

@@ -347,8 +347,13 @@ def test_simulation_runs_scenario_through_ingest(client, database, monkeypatch):
     assert [e["text"] for e in state["events"]][:2] == ["Simulasi dimulai", "Pendingin berhenti bekerja"]
     assert client.get("/api/simulation", headers=other).json() is None
 
-    scan_once()
-    active = client.get("/api/alerts", headers=auth).json()
+    # scan_once dilewati bila pemindai terjadwal sedang memegang kunci, jadi diulang.
+    for _ in range(100):
+        scan_once()
+        active = client.get("/api/alerts", headers=auth).json()
+        if any(a["device_id"] == device["id"] and a["kind"] == "KEGAGALAN_PENDINGIN" for a in active):
+            break
+        time.sleep(0.05)
     assert any(a["device_id"] == device["id"] and a["kind"] == "KEGAGALAN_PENDINGIN" for a in active)
 
 

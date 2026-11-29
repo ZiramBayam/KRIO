@@ -7,7 +7,8 @@ Antarmuka untuk backend (#74). Keluaran sesuai kolom `fish_quality_checks`:
     result = FreshnessModel().classify(PIL.Image.open(foto_mata))
 
 Butuh `onnxruntime`. Hasil adalah perkiraan kesegaran berbasis hari
-penyimpanan, belum divalidasi dengan uji organoleptik.
+penyimpanan, belum divalidasi dengan uji organoleptik. Model yang gagal pada
+evaluasi (lihat `metadata.json`) ditolak secara bawaan.
 """
 from __future__ import annotations
 
@@ -23,12 +24,22 @@ from ml.cv.metrics import softmax
 MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "cv"
 
 
-class FreshnessModel:
-    def __init__(self, model_dir: str | Path = MODEL_DIR) -> None:
-        import onnxruntime
+ACCEPTED_STATUS = "dipakai"
 
+
+class ModelNotAccepted(RuntimeError):
+    """Model gagal pada evaluasi sehingga tidak boleh dipakai untuk pengguna."""
+
+
+class FreshnessModel:
+    def __init__(self, model_dir: str | Path = MODEL_DIR, allow_unvalidated: bool = False) -> None:
+        """`allow_unvalidated=True` hanya untuk percobaan; jangan dipakai pada layanan."""
         model_dir = Path(model_dir)
         self.metadata = json.loads((model_dir / "metadata.json").read_text(encoding="utf-8"))
+        if self.metadata["status"] != ACCEPTED_STATUS and not allow_unvalidated:
+            raise ModelNotAccepted(f"{self.metadata['model_version']}: {self.metadata['status']}")
+        import onnxruntime
+
         self.session = onnxruntime.InferenceSession(
             str(model_dir / self.metadata["model_file"]), providers=["CPUExecutionProvider"]
         )

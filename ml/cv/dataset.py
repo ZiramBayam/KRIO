@@ -37,12 +37,13 @@ def load_fish_eyes(inputs: Path, workdir: Path) -> pd.DataFrame:
 
 
 def load_dafif(inputs: Path, rejected: set[str] | None = None) -> pd.DataFrame:
-    """Hanya foto yang matanya terdeteksi dan tidak ditolak saat pemeriksaan."""
+    """Foto yang matanya terdeteksi dan tidak ditolak, satu salinan per foto identik."""
     path = find_one(inputs, "dafif_manifest.csv")
     manifest = pd.read_csv(path)
     manifest = manifest[manifest["eye_found"].astype(bool)]
     if rejected:
         manifest = manifest[~manifest["file"].isin(rejected)]
+    manifest = manifest.sort_values("source_path").drop_duplicates("sha256", keep="first")
     return _with_paths(manifest, path.parent / "crops")
 
 

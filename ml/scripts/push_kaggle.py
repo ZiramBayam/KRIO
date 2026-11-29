@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -47,8 +47,8 @@ JOBS: dict[str, Job] = {
     "train-cv": Job("07_train_cv.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
-        gpu=True,
-        kernel_sources=("prepare-fish-eyes", "train-cv", "merge-dafif"),
+        gpu=False,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif"),
     ),
 }
 
@@ -172,6 +172,9 @@ def main() -> int:
     parser.add_argument("--resume", help="lanjutkan dari keluaran kernel ini (nama tanpa awalan krio-)")
     parser.add_argument("--resume-version", type=int, help="versi tertentu dari kernel yang dilanjutkan")
     parser.add_argument("--dataset", action="append", default=[], help="lampirkan dataset pemilik/nama")
+    parser.add_argument(
+        "--source", action="append", default=[], help="lampirkan keluaran kernel lain (tanpa awalan krio-)"
+    )
     parser.add_argument("--arg", action="append", default=[], help="argumen tambahan untuk skrip")
     parser.add_argument("--output", type=Path, help="unduh keluaran ke folder ini")
     args = parser.parse_args()
@@ -179,6 +182,7 @@ def main() -> int:
         parser.error("isi --username atau variabel KAGGLE_USERNAME")
 
     job = JOBS[args.job]
+    job = replace(job, kernel_sources=job.kernel_sources + tuple(args.source))
     sha = pushed_commit()
     source = (NOTEBOOK_DIR / job.notebook).read_text(encoding="utf-8")
     resume, datasets = args.resume, tuple(args.dataset)

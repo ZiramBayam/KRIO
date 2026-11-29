@@ -7,6 +7,23 @@ LIGHTEST_FIRST = ("mobilenet_v2", "efficientnet_b0")
 TIE_MARGIN = 0.005
 
 
+def combine_summaries(summaries: list[dict], expected: set[tuple[str, int]]) -> list[dict]:
+    """Gabungkan run dari satu atau beberapa notebook; semua kombinasi harus ada sekali."""
+    runs: dict[tuple[str, int], dict] = {}
+    for summary in summaries:
+        if summary["smoke"]:
+            raise ValueError("ringkasan uji cepat tidak boleh dievaluasi")
+        for run in summary["runs"]:
+            key = (run["arch"], run["seed"])
+            if key in runs:
+                raise ValueError(f"run muncul dua kali: {key}")
+            runs[key] = {**run, "git_ref": summary["git_ref"]}
+    missing = expected - set(runs)
+    if missing:
+        raise ValueError(f"run belum selesai: {sorted(missing)}")
+    return [runs[key] for key in sorted(runs)]
+
+
 def select_run(runs: list[dict]) -> dict:
     """`runs`: isi done.json tiap run.
 

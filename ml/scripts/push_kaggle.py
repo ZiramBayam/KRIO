@@ -116,9 +116,18 @@ def checkpoint_dataset(kaggle: str, username: str, name: str, version: int | Non
             run(kaggle, "datasets", "version", "-p", folder, "-m", f"checkpoint {source}", "-r", "zip", "-t")
         else:
             run(kaggle, "datasets", "create", "-p", folder, "-r", "zip", "-t")
-    while "ready" not in run(kaggle, "datasets", "status", dataset).lower():
-        time.sleep(10)
+    wait_until_ready(kaggle, dataset)
     return dataset
+
+
+def wait_until_ready(kaggle: str, dataset: str, attempts: int = 60, pause: int = 10) -> None:
+    """Dataset baru belum dikenal API selama beberapa saat setelah diunggah."""
+    for _ in range(attempts):
+        result = subprocess.run([kaggle, "datasets", "status", dataset], capture_output=True, text=True)
+        if result.returncode == 0 and "ready" in result.stdout.lower():
+            return
+        time.sleep(pause)
+    raise SystemExit(f"dataset {dataset} belum siap")
 
 
 def run(*command: str) -> str:
@@ -153,6 +162,7 @@ def main() -> int:
     parser.add_argument("--name", help="nama kernel lain, mis. untuk uji coba")
     parser.add_argument("--resume", help="lanjutkan dari keluaran kernel ini (nama tanpa awalan krio-)")
     parser.add_argument("--resume-version", type=int, help="versi tertentu dari kernel yang dilanjutkan")
+    parser.add_argument("--dataset", action="append", default=[], help="lampirkan dataset pemilik/nama")
     parser.add_argument("--arg", action="append", default=[], help="argumen tambahan untuk skrip")
     parser.add_argument("--output", type=Path, help="unduh keluaran ke folder ini")
     args = parser.parse_args()
@@ -162,12 +172,13 @@ def main() -> int:
     job = JOBS[args.job]
     sha = pushed_commit()
     source = (NOTEBOOK_DIR / job.notebook).read_text(encoding="utf-8")
-    resume, datasets = args.resume, ()
+    resume, datasets = args.resume, tuple(args.dataset)
     if resume:
         status = run(args.kaggle, "kernels", "status", f"{args.username}/krio-{resume}")
         if args.resume_version is not None or "COMPLETE" not in status.upper():
-            datasets = (checkpoint_dataset(args.kaggle, args.username, resume, args.resume_version),)
-            print(f"checkpoint dilampirkan sebagai dataset {datasets[0]}")
+            checkpoint = checkpoint_dataset(args.kaggle, args.username, resume, args.resume_version)
+            datasets += (checkpoint,)
+            print(f"checkpoint dilampirkan sebagai dataset {checkpoint}")
             resume = None
     metadata = kernel_metadata(
         args.username,

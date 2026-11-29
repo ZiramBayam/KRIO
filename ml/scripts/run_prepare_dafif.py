@@ -68,7 +68,14 @@ def resume_from(previous: Path, output: Path) -> list[dict]:
     for folder in ("crops", "previews"):
         if (source / folder).is_dir():
             shutil.copytree(source / folder, output / folder, dirs_exist_ok=True)
-    return pd.read_csv(manifests[0]).to_dict("records")
+    rows = pd.read_csv(manifests[0])
+    missing = [
+        name for name in rows.loc[rows["eye_found"].astype(bool), "file"]
+        if not (output / "crops" / name).exists()
+    ]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} potongan dari run sebelumnya hilang, mis. {missing[0]}")
+    return rows.to_dict("records")
 
 
 def build_report(frame: pd.DataFrame, total: int) -> str:

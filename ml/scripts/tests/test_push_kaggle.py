@@ -31,6 +31,12 @@ class ArgumenTest(unittest.TestCase):
 
 
 class MetadataTest(unittest.TestCase):
+    def test_checkpoint_dataset_dilampirkan(self):
+        metadata = kernel_metadata(
+            "u", "prepare-dafif", JOBS["prepare-dafif"], datasets=("u/krio-ckpt-prepare-dafif",)
+        )
+        self.assertEqual(metadata["dataset_sources"], ["u/krio-ckpt-prepare-dafif"])
+
     def test_lanjutan_melampirkan_keluaran_dan_cpu_bisa_dipaksa(self):
         metadata = kernel_metadata("u", "prepare-dafif", JOBS["prepare-dafif"], gpu=False, resume="prepare-dafif")
         self.assertEqual(metadata["enable_gpu"], "false")

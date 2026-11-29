@@ -41,6 +41,15 @@ JOBS: dict[str, Job] = {
     "calibrate-anomaly": Job("03_calibrate_anomaly.ipynb"),
     "prepare-fish-eyes": Job("04_prepare_fish_eyes.ipynb"),
     "prepare-dafif": Job("05_prepare_dafif.ipynb", gpu=True),
+    "merge-dafif": Job(
+        "06_merge_dafif.ipynb", kernel_sources=tuple(f"dafif-part-{i}" for i in range(4))
+    ),
+    "train-cv": Job("07_train_cv.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)),
+    "evaluate-cv": Job(
+        "08_evaluate_cv.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "train-cv", "merge-dafif"),
+    ),
 }
 
 

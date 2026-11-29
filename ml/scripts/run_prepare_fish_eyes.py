@@ -40,10 +40,15 @@ def duplicate_summary(frame: pd.DataFrame) -> list[list]:
     exact = frame[frame.duplicated("sha256", keep=False)]
     pairs = labels.near_duplicates([int(value, 16) for value in frame["dhash"]])
     splits, classes = frame["split"].to_numpy(), frame["label"].to_numpy()
+    dates = frame["taken_on"].to_numpy()
     return [
         ["Berkas identik (SHA-256 sama)", len(exact)],
         ["Pasangan nyaris sama (dHash, jarak ≤ 4)", len(pairs)],
         ["... di antaranya lintas split", sum(splits[a] != splits[b] for a, b in pairs)],
+        [
+            "... lintas split dengan tanggal pemotretan sama",
+            sum(splits[a] != splits[b] and dates[a] == dates[b] for a, b in pairs),
+        ],
         ["... di antaranya lintas kelas", sum(classes[a] != classes[b] for a, b in pairs)],
     ]
 

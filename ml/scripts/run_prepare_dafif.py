@@ -78,7 +78,48 @@ def resume_from(previous: Path, output: Path) -> list[dict]:
     return rows.to_dict("records")
 
 
-def build_report(frame: pd.DataFrame, total: int) -> str:
+def review_section(frame: pd.DataFrame, rejected: pd.DataFrame) -> list[str]:
+    """Hasil pemeriksaan mata terhadap lembar contoh."""
+    columns = frame[["source_path", "species", "day"]]
+    detail = rejected.merge(columns, on="source_path", how="left", validate="one_to_one")
+    kept = int((frame["eye_found"].astype(bool) & ~frame["file"].isin(rejected["file"])).sum())
+    return [
+        "## Pemeriksaan potongan",
+        "",
+        f"Seluruh potongan diperiksa lewat lembar contoh: **{len(rejected)}** ditolak karena bukan mata, "
+        f"**{kept}** dipakai ({kept / len(frame):.1%}). Mata yang rusak, keruh, atau cekung tetap dipakai. "
+        "Pemeriksaan dilakukan pada ukuran kecil, sehingga kesalahan halus dapat terlewat.",
+        "",
+        *report.table(
+            ["Foto", "Spesies", "Hari", "Alasan"],
+            [[r.source_path, r.species, r.day, r.reason] for r in detail.itertuples()],
+        ),
+        "",
+    ]
+
+
+def duplicate_section(frame: pd.DataFrame) -> list[str]:
+    """Foto identik (SHA-256 sama) yang muncul lebih dari sekali di dataset."""
+    repeated = frame[frame.duplicated("sha256", keep=False)]
+    if repeated.empty:
+        return []
+    groups = repeated.groupby("sha256")
+    return [
+        "## Foto identik",
+        "",
+        f"**{groups.ngroups}** foto muncul lebih dari sekali ({len(repeated)} baris); "
+        f"{sum(g['day'].nunique() > 1 for _, g in groups)} di antaranya tercatat pada hari berbeda dan "
+        f"{sum(g['label'].nunique() > 1 for _, g in groups)} berlabel berbeda. Evaluasi memakai satu salinan.",
+        "",
+        *report.table(
+            ["Spesies", "Hari", "Sesi", "Baris"],
+            [[*key, len(g)] for key, g in repeated.groupby(["species", "day", "session"])],
+        ),
+        "",
+    ]
+
+
+def build_report(frame: pd.DataFrame, total: int, rejected: pd.DataFrame | None = None) -> str:
     order = list(labels.CLASSES)
     found = frame[frame["eye_found"].astype(bool)]
     return "\n".join(
@@ -118,6 +159,8 @@ def build_report(frame: pd.DataFrame, total: int) -> str:
                 ],
             ),
             "",
+            *duplicate_section(frame),
+            *([] if rejected is None else review_section(frame, rejected)),
         ]
     )
 

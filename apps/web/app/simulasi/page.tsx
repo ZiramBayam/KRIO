@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -229,7 +230,7 @@ export default function SimulationPage() {
                 <div className="rows">
                   {runAlerts.filter((a) => !a.resolved_at).map((a) => (
                     <div className="row row-enter" key={a.id} style={{ gridTemplateColumns: "120px minmax(0,1fr) 170px" }}>
-                      <StatusBadge status={alertStatus(a)} />
+                      <AlertBadge alert={a} />
                       <div><div className="row-title">{KIND_LABEL[a.kind] ?? a.kind}</div><div className="row-sub">{a.message}</div></div>
                       <button className="btn btn-ghost btn-sm" onClick={() => acknowledge(a.id)} disabled={!canRun}><Icon name="check" size={15} />Tandai ditangani</button>
                     </div>

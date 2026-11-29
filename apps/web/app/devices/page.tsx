@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { SignalBars } from "@/components/SignalBars";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
 import { api, type Alert, type Device, type Reading } from "@/lib/api";
-import { ago, alertStatus, clock, deviceStatus, KIND_LABEL, link, stamp, temp } from "@/lib/format";
+import { ago, clock, deviceStatus, KIND_LABEL, link, stamp, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
@@ -85,7 +86,7 @@ function Detail() {
           <div className="rows">
             {mine.map((a) => (
               <div className="row" key={a.id}>
-                <StatusBadge status={alertStatus(a)} />
+                <AlertBadge alert={a} />
                 <div><div className="row-title">{KIND_LABEL[a.kind] ?? a.kind}</div><div className="row-sub">{a.message}</div></div>
                 <div className="muted">{stamp(a.raised_at)}</div>
                 <div className="muted">{a.resolved_at ? "Selesai" : "Aktif"}</div>

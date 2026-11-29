@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
-import { StatusBadge } from "@/components/StatusBadge";
 import { api, session, type Alert, type Device } from "@/lib/api";
-import { alertStatus, clock, KIND_LABEL, stamp } from "@/lib/format";
+import { clock, KIND_LABEL, stamp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const STATUS_FILTER = { active: "Aktif", resolved: "Selesai", all: "Semua" } as const;
@@ -13,7 +13,7 @@ const SEVERITY_FILTER = { all: "Semua tingkat", critical: "Kritis", warning: "Wa
 
 function alertIcon(kind: string): string {
   if (kind === "DEVICE_OFFLINE") return "signal";
-  if (kind === "KEGAGALAN_PENDINGIN") return "thermo";
+  if (kind === "KEGAGALAN_PENDINGIN" || kind === "PREDICTED_EXCURSION") return "thermo";
   return "bell";
 }
 
@@ -113,7 +113,7 @@ export default function Alerts() {
                 className={`row${fresh.has(a.id) ? " row-enter" : ""}${groupTotal > 1 && groupIndex > 0 ? " row-device-repeat" : ""}`}
                 key={a.id}
               >
-                <StatusBadge status={alertStatus(a)} />
+                <AlertBadge alert={a} />
                 <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
                   <span className={`icon-chip icon-chip-${a.severity}`} aria-hidden="true">
                     <Icon name={alertIcon(a.kind)} size={16} />

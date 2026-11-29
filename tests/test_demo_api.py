@@ -316,6 +316,42 @@ def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, datab
     assert len(found) == 1 and found[0]["severity"] == "warning"
 
 
+def test_shelf_life_state_is_updated_and_served(client, database):
+    from services.api.main import refresh_shelf_life_once
+
+    auth = headers(client)
+    device, shipment = _replace_readings(database, "KRIO-0001", [2.0] * 36)
+    with database, database.cursor() as cur:
+        cur.execute("DELETE FROM shelf_life_states WHERE shipment_id = %s", (shipment,))
+    for _ in range(200):
+        refresh_shelf_life_once()
+        with database, database.cursor() as cur:
+            cur.execute(
+                "SELECT remaining_pct, projected_pct_60m, mkt_c, updated_at "
+                "FROM shelf_life_states WHERE shipment_id = %s", (shipment,),
+            )
+            stored = cur.fetchone()
+        if stored:
+            break
+        time.sleep(0.05)
+    remaining, projected, mkt, updated_at = stored
+    assert 98 < projected < remaining < 100
+    assert mkt == pytest.approx(2.0, abs=0.01)
+
+    url = f"/api/shipments/{shipment}/shelf-life"
+    body = client.get(url, headers=auth).json()
+    assert body["remaining_pct"] == pytest.approx(remaining, abs=0.01)
+    assert body["projection_model_version"] == "lgbm-forecast-v1"
+    assert datetime.fromisoformat(body["updated_at"]) == updated_at
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=headers(client, "other@test.local")).status_code == 404
+
+    with database, database.cursor() as cur:
+        cur.execute("DELETE FROM readings WHERE device_id = %s", (device,))
+    empty = client.get(url, headers=auth).json()
+    assert empty["remaining_pct"] is None and empty["shipment_id"] == shipment
+
+
 class ClientSink:
     """Send emulator payloads through the in-process API, like HttpSink does."""
 

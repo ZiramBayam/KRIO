@@ -1,6 +1,6 @@
 {
   "trained_on": "2026-11-29",
-  "git_ref": "0a0d82d68a86e01f16c2df9e00bb6672fda8bc95",
+  "git_ref": "0cb650b7a002c7f75e90ab6f351f7c96c67056bc",
   "dataset": "ml/data/processed/strawberry_5min.csv",
   "dataset_sha256": "6eced1ff5f75a3ee8db10599c03685a06c781d23756042ec9817adfde627be7b",
   "split": {

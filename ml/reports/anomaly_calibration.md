@@ -9,7 +9,7 @@ Data kalibrasi: NAB `machine_temperature_system_failure.csv` (22683 baris, 4 win
 
 | Parameter | Nilai | Sumber |
 |---|---|---|
-| σ validasi | 0.1242 °C | residual validasi Dataset A, kondisi stabil (17257 baris) |
+| σ validasi | 0.1243 °C | residual validasi Dataset A, kondisi stabil (17257 baris) |
 | σ dipakai | 0.3 °C | max(σ validasi, derau sensor 0.3 °C) |
 | Pengali σ | 3.5 | grid NAB |
 | Pintu dibuka: durasi < | 15 menit | grid NAB |
@@ -114,10 +114,10 @@ Dampak bila batas itu dikenakan pada baris rantai dingin Dataset A (MAE, °C):
 
 | Horizon | Split | Tanpa batas | Dengan batas | Persistence |
 |---|---|---|---|---|
-| 30 menit | validation | 0.0572 | 0.0573 | 0.0585 |
-| 30 menit | test | 0.0789 | 0.0802 | 0.0928 |
-| 60 menit | validation | 0.0802 | 0.0824 | 0.0881 |
-| 60 menit | test | 0.1233 | 0.1280 | 0.1467 |
+| 30 menit | validation | 0.0570 | 0.0572 | 0.0585 |
+| 30 menit | test | 0.0788 | 0.0801 | 0.0928 |
+| 60 menit | validation | 0.0806 | 0.0828 | 0.0881 |
+| 60 menit | test | 0.1236 | 0.1284 | 0.1467 |
 
 Pada rantai dingin, selisih model dengan persistence jauh lebih kecil daripada angka keseluruhan #108, yang banyak ditopang fase prapendinginan.
 

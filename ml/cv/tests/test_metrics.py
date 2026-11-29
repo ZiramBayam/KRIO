@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -6,7 +8,7 @@ from PIL import Image
 
 from ml.cv import preprocess
 from ml.cv.baselines import HsvClassifier, hsv_features, majority
-from ml.cv.dataset import class_weights
+from ml.cv.dataset import class_weights, load_dafif
 from ml.cv.metrics import (
     choose_threshold,
     expected_calibration_error,
@@ -44,6 +46,23 @@ class MetrikTest(unittest.TestCase):
         actual = np.array([0] * 5 + [1] * 5)
         self.assertAlmostEqual(choose_threshold(probabilities, actual), 0.51)
         self.assertEqual(choose_threshold(probabilities, np.full(10, 2)), 0.7)
+
+
+class DafifTest(unittest.TestCase):
+    def test_ditolak_gagal_dan_ganda_dibuang(self):
+        with tempfile.TemporaryDirectory() as folder:
+            crops = Path(folder, "crops")
+            crops.mkdir()
+            for name in ("a.jpg", "b.jpg"):
+                (crops / name).write_bytes(b"x")
+            pd.DataFrame(
+                {
+                    "source_path": ["1", "2", "3", "4"], "file": ["a.jpg", "a.jpg", "b.jpg", "c.jpg"],
+                    "sha256": ["a", "a", "b", "c"], "label": "segar", "eye_found": [True, True, True, False],
+                }
+            ).to_csv(Path(folder, "dafif_manifest.csv"), index=False)
+            self.assertEqual(load_dafif(Path(folder))["file"].tolist(), ["a.jpg", "b.jpg"])
+            self.assertEqual(load_dafif(Path(folder), {"b.jpg"})["file"].tolist(), ["a.jpg"])
 
 
 class DataTest(unittest.TestCase):

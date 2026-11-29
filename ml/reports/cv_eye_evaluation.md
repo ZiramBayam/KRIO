@@ -151,14 +151,15 @@ Hanya tiga periode pemotretan, dan ikan yang sama tampaknya difoto berulang. Jum
 
 ### Pembanding dari literatur
 
-| Studi pada Dataset C | Pembagian data | Akurasi dilaporkan |
-|---|---|---|
-| [Prasetyo dkk., 2022 (MB-BE, MobileNetV1 + bottleneck)](https://doi.org/10.1016/j.inpa.2022.01.002) | tidak terbaca | 63,21% |
-| [Hoang dkk., 2025 (fitur buatan tangan + LightGBM)](https://arxiv.org/abs/2510.17145) | acak 80/20 per gambar | 77,56% |
-| [Hoang dkk., 2025 (Swin-Tiny + ensemble)](https://arxiv.org/abs/2510.24814) | 64/16/20, tanpa pemisahan sesi disebut | 85,99% |
-| [Zare Kordkheili dkk., 2026 (Inception-v3 + SVM)](https://doi.org/10.22092/ijfs.2026.135404) | 60/20/20 | 81,21% |
+| Studi pada Dataset C | Kelas | Pembagian data | Akurasi dilaporkan |
+|---|---|---|---|
+| [Prasetyo dkk., 2022 (MB-BE)](https://doi.org/10.1016/j.inpa.2022.01.002) | 24 | 60/20/20, sesi tidak disebut dipisah | 60,02% uji (63,21% validasi) |
+| [Prasetyo dkk., 2022 (ResNet50, makalah yang sama)](https://doi.org/10.1016/j.inpa.2022.01.002) | 24 | 60/20/20, sesi tidak disebut dipisah | 78,82% uji |
+| [Zare Kordkheili dkk., 2026 (Inception-v3 + SVM)](https://doi.org/10.22092/ijfs.2026.135404) | 24 | 60/20/20, sesi tidak disebut dipisah | 81,21% |
+| [Hoang dkk., 2025 (fitur buatan tangan + LightGBM)](https://arxiv.org/abs/2510.17145) | 3 | acak 80/20 | 77,56% |
+| [Hoang dkk., 2025 (Swin-Tiny + ensemble)](https://arxiv.org/abs/2510.24814) | 3 | 64/16/20, sesi tidak disebut dipisah | 85,99% |
 
-Pada studi yang pembagian datanya terbaca, gambar dibagi tanpa memisahkan sesi pemotretan, sehingga angkanya sebanding dengan kontrol nomor 1, bukan dengan uji lintas sesi di laporan ini. Tidak ditemukan studi yang menguji lintas sesi.
+Angka 24 kelas (8 spesies x 3 tingkat kesegaran) tidak sebanding dengan angka 3 kelas. Tidak ada studi yang menyebut memisahkan sesi pemotretan, sehingga angka 3 kelasnya lebih sebanding dengan kontrol nomor 1 daripada dengan uji lintas sesi di laporan ini.
 
 ## Limitasi
 

@@ -85,11 +85,15 @@ def list_files(source: DatasetSource) -> list[RemoteFile]:
     return sorted(files, key=lambda file: file.path)
 
 
-def download(file: RemoteFile) -> bytes:
-    data = fetch(file.url)
-    if hashlib.sha256(data).hexdigest() != file.sha256:
-        raise ValueError(f"checksum tidak cocok: {file.path}")
-    return data
+def download(file: RemoteFile, attempts: int = 4) -> bytes:
+    """Unduh ulang bila isi tidak cocok dengan SHA-256 (respons rusak sesaat)."""
+    for attempt in range(1, attempts + 1):
+        data = fetch(file.url)
+        if hashlib.sha256(data).hexdigest() == file.sha256:
+            return data
+        if attempt < attempts:
+            time.sleep(2**attempt)
+    raise ValueError(f"checksum tidak cocok setelah {attempts} percobaan: {file.path}")
 
 
 def process_all(files: list[RemoteFile], handle: Callable[[RemoteFile, bytes], dict], workers: int = 8) -> list[dict]:

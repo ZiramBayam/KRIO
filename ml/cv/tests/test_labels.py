@@ -1,9 +1,12 @@
+import hashlib
 import unittest
+from unittest import mock
 
 from PIL import Image, ImageDraw
 
 from ml.cv.labels import c_split, d_label, dhash, near_duplicates, parse_c_path, parse_d_path
-from ml.cv.sources import folder_paths
+from ml.cv import sources
+from ml.cv.sources import RemoteFile, folder_paths
 
 
 class DatasetCTest(unittest.TestCase):
@@ -55,6 +58,19 @@ class UtilitasTest(unittest.TestCase):
     def test_path_folder_bertingkat(self):
         folders = [{"id": "a", "name": "Day 1"}, {"id": "b", "name": "Tuna", "parent_id": "a"}]
         self.assertEqual(folder_paths(folders)["b"], "Day 1/Tuna")
+
+
+class UnduhTest(unittest.TestCase):
+    file = RemoteFile("a.jpg", "url", 3, hashlib.sha256(b"abc").hexdigest())
+
+    def test_isi_rusak_diunduh_ulang(self):
+        with mock.patch.object(sources, "fetch", side_effect=[b"ab", b"abc"]), mock.patch.object(sources.time, "sleep"):
+            self.assertEqual(sources.download(self.file), b"abc")
+
+    def test_selalu_rusak_ditolak(self):
+        with mock.patch.object(sources, "fetch", return_value=b"x"), mock.patch.object(sources.time, "sleep"):
+            with self.assertRaises(ValueError):
+                sources.download(self.file)
 
 
 if __name__ == "__main__":

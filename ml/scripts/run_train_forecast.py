@@ -26,7 +26,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from ml.forecast import train
-from ml.forecast.features import build_features
+from ml.forecast.features import POSITION_FEATURES, build_features
+from ml.forecast.metrics import mae
 from ml.forecast.split import SPLIT, split_by_shipment
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -69,7 +70,63 @@ def comparison(result: train.HorizonResult, segment: str) -> str:
     return ", ".join(parts)
 
 
-def build_report(results: list[train.HorizonResult], sizes: dict[str, int]) -> str:
+def mae_without_position(result: train.HorizonResult, test: pd.DataFrame) -> float:
+    """MAE uji model terpilih saat posisi sensor kosong, seperti pada perangkat KRIO."""
+    rows = test.dropna(subset=[f"target_{result.horizon_min}m"]).copy()
+    rows[POSITION_FEATURES] = float("nan")
+    predicted = train.predict_delta(result.booster, rows, result.features)
+    return mae(rows[f"target_{result.horizon_min}m"], predicted)
+
+
+def production_sections(results: list[train.HorizonResult], serving_mae: dict[int, float]) -> list[str]:
+    rows, bullets = [], []
+    for r in results:
+        h = r.horizon_min
+        model = r.test[train.MODEL_VERSION]["keseluruhan"]["mae"]
+        persistence = r.test[train.PERSISTENCE_VERSION]["keseluruhan"]["mae"]
+        rows.append([f"{h} menit", f"`{r.selected}`", number(model), number(serving_mae[h]), number(persistence)])
+        excursion = r.test[train.MODEL_VERSION]["excursion"]["mae"]
+        excursion_base = r.test[train.PERSISTENCE_VERSION]["excursion"]["mae"]
+        bullets.append(
+            f"- Metrik {h} menit (`{r.selected}`, uji pengiriman 6): MAE {number(model)} °C, "
+            f"persistence {number(persistence)} °C; segmen excursion {number(excursion)} °C "
+            f"dibanding {number(excursion_base)} °C."
+        )
+    return [
+        "## Artefak dan pemakaian",
+        "",
+        "| Berkas | Isi |",
+        "|---|---|",
+        "| `ml/models/forecast/lgbm_30m.txt` | Booster LightGBM horizon 30 menit |",
+        "| `ml/models/forecast/lgbm_60m.txt` | Booster LightGBM horizon 60 menit |",
+        "| `ml/models/forecast/metadata.json` | `model_version`, fitur, parameter, metrik, hash data |",
+        "| `ml/forecast/predict.py` | `ForecastModel.forecast()` menghasilkan baris tabel `forecasts` |",
+        "",
+        "Contoh: `python3 -m ml.scripts.run_forecast --sensor S6_Middle_Top`",
+        "",
+        "Perangkat KRIO tidak mengirim posisi sensor, sehingga fitur posisi kosong saat inferensi:",
+        "",
+        *table(
+            ["Horizon", "model_version", "MAE uji dengan posisi", "MAE uji tanpa posisi", "MAE persistence"],
+            rows,
+        ),
+        "",
+        "Bila riwayat kurang dari 60 menit, keluaran memakai `baseline-persistence`.",
+        "",
+        "## Bahan slide",
+        "",
+        *bullets,
+        "- Kontribusi: pembersihan 52 sensor Dataset A, split per pengiriman tanpa kebocoran, "
+        "dua baseline wajib, dan inferensi dengan `model_version` pada setiap hasil.",
+        "- Limitasi: 6 pengiriman stroberi di Amerika Serikat, satu pengiriman uji, keunggulan di "
+        "segmen excursion tipis, belum diuji pada pengiriman ikan.",
+        "",
+    ]
+
+
+def build_report(
+    results: list[train.HorizonResult], sizes: dict[str, int], serving_mae: dict[int, float]
+) -> str:
     summary = []
     for r in results:
         h = r.horizon_min
@@ -166,6 +223,7 @@ def build_report(results: list[train.HorizonResult], sizes: dict[str, int]) -> s
             f"![Contoh prediksi {h} menit](figures/dataset_a_forecast_{h}m.png)",
             "",
         ]
+    lines += production_sections(results, serving_mae)
     lines += [
         "## Limitasi",
         "",
@@ -239,7 +297,8 @@ def main() -> int:
     }
     (MODEL_DIR / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     sizes = {name: len(part) for name, part in parts.items()}
-    REPORT_PATH.write_text(build_report(results, sizes), encoding="utf-8")
+    serving_mae = {r.horizon_min: mae_without_position(r, parts["test"]) for r in results}
+    REPORT_PATH.write_text(build_report(results, sizes, serving_mae), encoding="utf-8")
 
     for r in results:
         print(

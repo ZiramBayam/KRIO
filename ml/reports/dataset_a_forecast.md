@@ -114,6 +114,33 @@ Split kronologis per pengiriman. Hyperparameter, himpunan fitur, dan jendela New
 
 ![Contoh prediksi 60 menit](figures/dataset_a_forecast_60m.png)
 
+## Artefak dan pemakaian
+
+| Berkas | Isi |
+|---|---|
+| `ml/models/forecast/lgbm_30m.txt` | Booster LightGBM horizon 30 menit |
+| `ml/models/forecast/lgbm_60m.txt` | Booster LightGBM horizon 60 menit |
+| `ml/models/forecast/metadata.json` | `model_version`, fitur, parameter, metrik, hash data |
+| `ml/forecast/predict.py` | `ForecastModel.forecast()` menghasilkan baris tabel `forecasts` |
+
+Contoh: `python3 -m ml.scripts.run_forecast --sensor S6_Middle_Top`
+
+Perangkat KRIO tidak mengirim posisi sensor, sehingga fitur posisi kosong saat inferensi:
+
+| Horizon | model_version | MAE uji dengan posisi | MAE uji tanpa posisi | MAE persistence |
+|---|---|---|---|---|
+| 30 menit | `lgbm-forecast-v1` | 0.173 | 0.175 | 0.236 |
+| 60 menit | `lgbm-forecast-v1` | 0.298 | 0.298 | 0.419 |
+
+Bila riwayat kurang dari 60 menit, keluaran memakai `baseline-persistence`.
+
+## Bahan slide
+
+- Metrik 30 menit (`lgbm-forecast-v1`, uji pengiriman 6): MAE 0.173 °C, persistence 0.236 °C; segmen excursion 0.254 °C dibanding 0.266 °C.
+- Metrik 60 menit (`lgbm-forecast-v1`, uji pengiriman 6): MAE 0.298 °C, persistence 0.419 °C; segmen excursion 0.413 °C dibanding 0.416 °C.
+- Kontribusi: pembersihan 52 sensor Dataset A, split per pengiriman tanpa kebocoran, dua baseline wajib, dan inferensi dengan `model_version` pada setiap hasil.
+- Limitasi: 6 pengiriman stroberi di Amerika Serikat, satu pengiriman uji, keunggulan di segmen excursion tipis, belum diuji pada pengiriman ikan.
+
 ## Limitasi
 
 - Hanya 6 pengiriman; validasi dan uji masing-masing satu pengiriman, sehingga angka dapat berubah banyak bila pengiriman lain yang diuji.

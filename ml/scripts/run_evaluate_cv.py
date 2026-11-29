@@ -28,12 +28,13 @@ import numpy as np
 import pandas as pd
 import torch
 
-from ml.cv import baselines, dataset, metrics, preprocess, selection, sources, train
+from ml.cv import analysis, baselines, dataset, metrics, preprocess, selection, sources, train
 from ml.cv.labels import CLASSES
 from ml.cv.report import table
 from ml.scripts.run_train_cv import SEEDS
 
 MODEL_VERSION = "cv-eye-v1"
+REPORTS = Path(__file__).resolve().parents[1] / "reports"
 
 
 def logits_for(run_dir: Path, arch: str, frames: dict[str, pd.DataFrame], device: str) -> dict:
@@ -244,6 +245,9 @@ def main() -> int:
         return rows
 
     group_header = ["Foto", "Macro-F1", "Akurasi", *[f"Diprediksi {c}" for c in CLASSES]]
+    # Satu hari hanya berisi satu kelas, sehingga macro-F1 per hari tidak bermakna.
+    day_header = ["Hari", "Foto", "Akurasi", *[f"Diprediksi {c}" for c in CLASSES]]
+    day_rows = [[row[0], row[1], *row[3:]] for row in group_rows("dafif", "day")]
     titles = {
         "test": "Uji Dataset C (periode yang tidak dilihat)",
         "validation": "Validasi Dataset C",
@@ -290,7 +294,7 @@ def main() -> int:
         "",
         "## Per hari penyimpanan, ujian luar D",
         "",
-        *table(["Hari", *group_header], group_rows("dafif", "day")),
+        *table(day_header, day_rows),
         "",
         "## Skor keyakinan",
         "",
@@ -310,6 +314,7 @@ def main() -> int:
         "",
         *table(["Arsitektur", "Seed", "Tahap", "Epoch", "Loss validasi", "Macro-F1 validasi"], seed_rows),
         "",
+        *analysis.explanation(fish, REPORTS),
         "## Limitasi",
         "",
         "- Label Dataset C berasal dari hari penyimpanan; uji organoleptik tidak disebutkan.",

@@ -49,13 +49,39 @@ WHERE s.status = 'active'
 SQL_LAST_ALERT = """
 SELECT max(raised_at)
 FROM alerts
-WHERE tenant_id = %s AND device_id = %s AND kind = %s
+WHERE tenant_id = %(tenant)s AND device_id = %(device)s AND kind = %(kind)s
+    AND (%(containing)s::text IS NULL OR strpos(message, %(containing)s) > 0)
+    AND (%(excluding)s::text IS NULL OR strpos(message, %(excluding)s) = 0)
 """
 
 SQL_INSERT_ALERT = """
-INSERT INTO alerts (tenant_id, shipment_id, device_id, kind, severity, raised_at, message)
-VALUES (%s, %s, %s, %s, %s, %s, %s)
+INSERT INTO alerts
+    (tenant_id, shipment_id, device_id, kind, severity, raised_at, message, predicted_for, resolved_at)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
 RETURNING id
+"""
+
+# Konteks pengiriman aktif untuk detektor anomali. "Awal" adalah satu jam pertama
+# pembacaan; "dingin" adalah pertama kali suhu mencapai batas atas produk.
+SQL_ACTIVE_SHIPMENTS = """
+SELECT d.id, d.tenant_id, d.label, d.device_id, s.id, s.started_at, p.temp_min_c, p.temp_max_c,
+       (SELECT min(r.temp_c) FROM readings r
+         WHERE r.device_id = d.id AND r.shipment_id = s.id
+           AND r.ts <= (SELECT min(f.ts) FROM readings f
+                         WHERE f.device_id = d.id AND f.shipment_id = s.id) + interval '1 hour'),
+       (SELECT min(r.ts) FROM readings r
+         WHERE r.device_id = d.id AND r.shipment_id = s.id AND r.temp_c <= p.temp_max_c),
+       (SELECT max(r.ts) FROM readings r WHERE r.device_id = d.id AND r.shipment_id = s.id)
+FROM shipments s
+JOIN devices  d ON d.id = s.device_id  AND d.tenant_id = s.tenant_id
+JOIN products p ON p.id = s.product_id AND p.tenant_id = s.tenant_id
+WHERE s.status = 'active'
+"""
+
+SQL_SHIPMENT_READINGS = """
+SELECT ts, temp_c FROM readings
+WHERE device_id = %s AND shipment_id = %s AND ts >= %s
+ORDER BY ts
 """
 
 # Perangkat yang kembali mengirim setelah peringatan offline terbit.
@@ -96,6 +122,21 @@ class DeviceStatus:
     link_type: str = "cellular"
 
 
+@dataclass(frozen=True)
+class ActiveShipment:
+    """Pengiriman aktif beserta konteks yang dibutuhkan detektor anomali."""
+
+    device_id: str
+    tenant_id: str
+    device_label: str
+    shipment_id: str
+    started_at: datetime
+    thresholds: ThresholdRange
+    start_temp_c: float | None
+    cold_since: datetime | None
+    last_reading_at: datetime | None
+
+
 class AlertRepository:
     """Pembungkus kueri peringatan di atas satu koneksi psycopg2."""
 
@@ -133,10 +174,53 @@ class AlertRepository:
                 for row in cur.fetchall()
             ]
 
-    def last_alert_at(self, tenant_id: str, device_id: str, kind: str) -> datetime | None:
+    def last_alert_at(
+        self,
+        tenant_id: str,
+        device_id: str,
+        kind: str,
+        *,
+        containing: str | None = None,
+        excluding: str | None = None,
+    ) -> datetime | None:
+        """Peringatan terakhir sejenis, bisa disaring menurut penanda pada pesan."""
         with self.conn.cursor() as cur:
-            cur.execute(SQL_LAST_ALERT, (tenant_id, device_id, kind))
+            cur.execute(
+                SQL_LAST_ALERT,
+                {
+                    "tenant": tenant_id,
+                    "device": device_id,
+                    "kind": kind,
+                    "containing": containing,
+                    "excluding": excluding,
+                },
+            )
             return cur.fetchone()[0]
+
+    def active_shipments(self) -> list[ActiveShipment]:
+        with self.conn.cursor() as cur:
+            cur.execute(SQL_ACTIVE_SHIPMENTS)
+            return [
+                ActiveShipment(
+                    device_id=row[0],
+                    tenant_id=row[1],
+                    device_label=row[2] or row[3],
+                    shipment_id=row[4],
+                    started_at=row[5],
+                    thresholds=ThresholdRange(float(row[6]), float(row[7])),
+                    start_temp_c=None if row[8] is None else float(row[8]),
+                    cold_since=row[9],
+                    last_reading_at=row[10],
+                )
+                for row in cur.fetchall()
+            ]
+
+    def shipment_readings(
+        self, device_id: str, shipment_id: str, since: datetime
+    ) -> list[tuple[datetime, float]]:
+        with self.conn.cursor() as cur:
+            cur.execute(SQL_SHIPMENT_READINGS, (device_id, shipment_id, since))
+            return [(row[0], float(row[1])) for row in cur.fetchall()]
 
     def insert_alert(
         self, tenant_id: str, device_id: str, shipment_id: str | None, draft: AlertDraft
@@ -152,6 +236,8 @@ class AlertRepository:
                     draft.severity,
                     draft.raised_at,
                     draft.message,
+                    draft.predicted_for,
+                    draft.resolved_at,
                 ),
             )
             return cur.fetchone()[0]

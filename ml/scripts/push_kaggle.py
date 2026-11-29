@@ -68,7 +68,13 @@ def render_notebook(source: str, ref: str, extra_args: list[str] | None = None) 
 
 
 def kernel_metadata(
-    username: str, name: str, job: Job, *, gpu: bool | None = None, resume: str | None = None
+    username: str,
+    name: str,
+    job: Job,
+    *,
+    gpu: bool | None = None,
+    resume: str | None = None,
+    datasets: tuple[str, ...] = (),
 ) -> dict:
     """`resume` adalah slug kernel (tanpa awalan krio-) yang keluarannya dilampirkan."""
     slug = f"krio-{name}"
@@ -82,10 +88,37 @@ def kernel_metadata(
         "is_private": "true",
         "enable_gpu": str(job.gpu if gpu is None else gpu).lower(),
         "enable_internet": "true",
-        "dataset_sources": [],
+        "dataset_sources": list(datasets),
         "kernel_sources": [f"{username}/krio-{source}" for source in sources],
         "competition_sources": [],
     }
+
+
+def checkpoint_dataset(kaggle: str, username: str, name: str, version: int | None) -> str:
+    """Simpan keluaran run yang gagal sebagai dataset privat agar bisa dilampirkan.
+
+    Kaggle hanya menerima keluaran kernel yang berhasil sebagai sumber, tetapi
+    keluaran run yang error atau kehabisan waktu tetap dapat diunduh.
+    """
+    source = f"{username}/krio-{name}" + ("" if version is None else f"/{version}")
+    dataset = f"{username}/krio-ckpt-{name}"
+    with tempfile.TemporaryDirectory() as folder:
+        run(kaggle, "kernels", "output", source, "-p", folder, "-o")
+        files = [path for path in Path(folder).rglob("*") if path.is_file() and path.suffix != ".log"]
+        if not files:
+            raise SystemExit(f"{source} tidak punya keluaran untuk dilanjutkan")
+        for log in Path(folder).glob("*.log"):
+            log.unlink()
+        metadata = {"title": f"krio-ckpt-{name}", "id": dataset, "licenses": [{"name": "other"}]}
+        Path(folder, "dataset-metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+        exists = subprocess.run([kaggle, "datasets", "status", dataset], capture_output=True).returncode == 0
+        if exists:
+            run(kaggle, "datasets", "version", "-p", folder, "-m", f"checkpoint {source}", "-r", "zip", "-t")
+        else:
+            run(kaggle, "datasets", "create", "-p", folder, "-r", "zip", "-t")
+    while "ready" not in run(kaggle, "datasets", "status", dataset).lower():
+        time.sleep(10)
+    return dataset
 
 
 def run(*command: str) -> str:
@@ -119,6 +152,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, help="batas waktu run dalam detik")
     parser.add_argument("--name", help="nama kernel lain, mis. untuk uji coba")
     parser.add_argument("--resume", help="lanjutkan dari keluaran kernel ini (nama tanpa awalan krio-)")
+    parser.add_argument("--resume-version", type=int, help="versi tertentu dari kernel yang dilanjutkan")
     parser.add_argument("--arg", action="append", default=[], help="argumen tambahan untuk skrip")
     parser.add_argument("--output", type=Path, help="unduh keluaran ke folder ini")
     args = parser.parse_args()
@@ -128,8 +162,20 @@ def main() -> int:
     job = JOBS[args.job]
     sha = pushed_commit()
     source = (NOTEBOOK_DIR / job.notebook).read_text(encoding="utf-8")
+    resume, datasets = args.resume, ()
+    if resume:
+        status = run(args.kaggle, "kernels", "status", f"{args.username}/krio-{resume}")
+        if args.resume_version is not None or "COMPLETE" not in status.upper():
+            datasets = (checkpoint_dataset(args.kaggle, args.username, resume, args.resume_version),)
+            print(f"checkpoint dilampirkan sebagai dataset {datasets[0]}")
+            resume = None
     metadata = kernel_metadata(
-        args.username, args.name or args.job, job, gpu=False if args.cpu else None, resume=args.resume
+        args.username,
+        args.name or args.job,
+        job,
+        gpu=False if args.cpu else None,
+        resume=resume,
+        datasets=datasets,
     )
     with tempfile.TemporaryDirectory() as workdir:
         Path(workdir, job.notebook).write_text(

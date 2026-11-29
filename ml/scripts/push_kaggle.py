@@ -45,6 +45,9 @@ JOBS: dict[str, Job] = {
         "06_merge_dafif.ipynb", kernel_sources=tuple(f"dafif-part-{i}" for i in range(4))
     ),
     "train-cv": Job("07_train_cv.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)),
+    "diagnose-cv": Job(
+        "09_diagnose_cv.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes", "train-cv")
+    ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
         gpu=False,

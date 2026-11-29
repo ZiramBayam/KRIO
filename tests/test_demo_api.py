@@ -237,6 +237,75 @@ def test_emulator_http_to_postgres_to_devices(database):
             assert not thread.is_alive()
 
 
+def _replace_readings(database, code, temps, step_min=5):
+    """Ganti pembacaan satu perangkat dengan deret yang berakhir sekarang."""
+    end = datetime.now(timezone.utc).replace(microsecond=0)
+    device = seed_id(code)
+    with database, database.cursor() as cur:
+        cur.execute("SELECT id FROM shipments WHERE device_id = %s AND status = 'active'", (device,))
+        shipment = cur.fetchone()[0]
+        cur.execute("DELETE FROM alerts WHERE device_id = %s", (device,))
+        cur.execute("DELETE FROM readings WHERE device_id = %s", (device,))
+        for index, value in enumerate(temps):
+            ts = end - timedelta(minutes=step_min * (len(temps) - 1 - index))
+            cur.execute(
+                "INSERT INTO readings (device_id, ts, shipment_id, seq, temp_c) VALUES (%s, %s, %s, %s, %s)",
+                (device, ts, shipment, index, value),
+            )
+        cur.execute("UPDATE devices SET last_seen_at = %s WHERE id = %s", (end, device))
+    return device, str(shipment)
+
+
+def test_cooling_failure_and_door_opening_reach_shipment_timeline(client, database):
+    auth = headers(client)
+    failing, failing_shipment = _replace_readings(
+        database, "KRIO-0001", [2.0] * 30 + [2.0 + 1.2 * step for step in range(1, 9)]
+    )
+    opened, opened_shipment = _replace_readings(database, "KRIO-0002", [2.0] * 30 + [7.0, 7.0, 2.0])
+
+    scan_once()
+    scan_once()
+    listing = client.get("/api/alerts", headers=auth, params={"status": "all"}).json()
+
+    failure = [a for a in listing if a["device_id"] == failing and "terduga" in a["message"]]
+    assert [(a["kind"], a["severity"], a["shipment_id"]) for a in failure] == [
+        ("KEGAGALAN_PENDINGIN", "critical", failing_shipment)
+    ]
+    assert "lgbm-forecast-v1" in failure[0]["message"]
+
+    door = [a for a in listing if a["device_id"] == opened and a["kind"] == "PINTU_DIBUKA"]
+    assert [(a["severity"], a["shipment_id"]) for a in door] == [("info", opened_shipment)]
+    assert door[0]["resolved_at"] is not None
+    assert door[0]["id"] not in {a["id"] for a in client.get("/api/alerts", headers=auth).json()}
+
+
+def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, database):
+    auth = headers(client)
+
+    class Rising:
+        def residuals(self, readings, **_):
+            return []
+
+        def forecast(self, readings, **_):
+            now = max(ts for ts, _ in readings)
+            return [{"issued_at": now, "target_ts": now + timedelta(minutes=30), "horizon_min": 30,
+                     "predicted_c": 4.8, "model_version": "lgbm-forecast-v1"}]
+
+    device, _ = _replace_readings(database, "KRIO-0002", [3.0] * 15)
+    from services.alerting import scanner
+
+    original = scanner.forecast_model
+    scanner.forecast_model = lambda: Rising()
+    try:
+        scan_once()
+        scan_once()
+    finally:
+        scanner.forecast_model = original
+    found = [a for a in client.get("/api/alerts", headers=auth).json()
+             if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
+    assert len(found) == 1 and found[0]["severity"] == "warning"
+
+
 class ClientSink:
     """Send emulator payloads through the in-process API, like HttpSink does."""
 

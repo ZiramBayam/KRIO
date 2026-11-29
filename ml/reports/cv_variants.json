@@ -1,0 +1,51 @@
+{
+ "acuan": {
+  "macro_f1_at_best_loss": 0.20034908069054705,
+  "loss": 1.314780592918396,
+  "highest_macro_f1": 0.27345020256735025,
+  "last_macro_f1": 0.2600761162164671,
+  "epochs": 10
+ },
+ "jitter-warna": {
+  "macro_f1_at_best_loss": 0.24332664381983418,
+  "loss": 1.233557105064392,
+  "highest_macro_f1": 0.2701072733593059,
+  "last_macro_f1": 0.23402870119696384,
+  "epochs": 11
+ },
+ "augmentasi-kuat": {
+  "macro_f1_at_best_loss": 0.26750177611980736,
+  "loss": 1.2948741912841797,
+  "highest_macro_f1": 0.26750177611980736,
+  "last_macro_f1": 0.21013380153886096,
+  "epochs": 10
+ },
+ "gray-world": {
+  "macro_f1_at_best_loss": 0.17962519936204147,
+  "loss": 1.366159439086914,
+  "highest_macro_f1": 0.2386051839420336,
+  "last_macro_f1": 0.23361223674911266,
+  "epochs": 10
+ },
+ "gray-world+kontras+jitter": {
+  "macro_f1_at_best_loss": 0.17784969937354547,
+  "loss": 1.3858603239059448,
+  "highest_macro_f1": 0.19640036730945823,
+  "last_macro_f1": 0.19640036730945823,
+  "epochs": 11
+ },
+ "abu-abu": {
+  "macro_f1_at_best_loss": 0.22966035636702278,
+  "loss": 1.2322643995285034,
+  "highest_macro_f1": 0.3254414673515065,
+  "last_macro_f1": 0.29442533844906105,
+  "epochs": 10
+ },
+ "hanya-kepala": {
+  "macro_f1_at_best_loss": 0.20034908069054705,
+  "loss": 1.314780592918396,
+  "highest_macro_f1": 0.26564696242487,
+  "last_macro_f1": 0.258643089894837,
+  "epochs": 15
+ }
+}

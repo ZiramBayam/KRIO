@@ -115,6 +115,20 @@ def build_report(frame: pd.DataFrame, total: int) -> str:
     )
 
 
+def write_sheets(frame: pd.DataFrame, output: Path) -> None:
+    """Seluruh potongan, 100 per lembar, diurutkan menurut spesies dan hari."""
+    ordered = frame.sort_values(["species", "day", "session", "source_path"])
+    for number, start in enumerate(range(0, len(ordered), 100), start=1):
+        chunk = ordered.iloc[start : start + 100]
+        report.contact_sheet(
+            [
+                (f"{start + i} {r.species[:4]} d{r.day}", output / "crops" / r.file)
+                for i, r in enumerate(chunk.itertuples())
+            ],
+            output / "sheets" / f"sheet_{number:02d}.jpg",
+        )
+
+
 def write_outputs(rows: list[dict], total: int, output: Path) -> pd.DataFrame:
     frame = pd.DataFrame(rows).sort_values("source_path").reset_index(drop=True)
     frame.to_csv(output / "dafif_manifest.csv", index=False, lineterminator="\n")
@@ -128,6 +142,7 @@ def main() -> int:
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--limit", type=int, help="proses N foto tersebar merata (uji coba)")
     parser.add_argument("--max-hours", type=float, default=11.0)
+    parser.add_argument("--shard", help="bagian i/n (i mulai 0) untuk run paralel")
     args = parser.parse_args()
     started = time.monotonic()
     for folder in ("crops", "previews"):
@@ -136,6 +151,9 @@ def main() -> int:
     files = [f for f in sources.list_files(sources.DAFIF) if f.path.lower().endswith((".jpg", ".jpeg"))]
     if args.limit:
         files = files[:: max(len(files) // args.limit, 1)][: args.limit]
+    if args.shard:
+        index, count = (int(part) for part in args.shard.split("/"))
+        files = files[index::count]
     rows = resume_from(args.resume, args.output) if args.resume else []
     done = {row["sha256"] for row in rows}
     pending = [f for f in files if f.sha256 not in done]
@@ -157,13 +175,7 @@ def main() -> int:
             print(f"{len(rows)}/{len(files)} ({elapsed:.1f} menit)", flush=True)
 
     frame = write_outputs(rows, len(files), args.output)
-    ordered = frame.sort_values(["species", "day", "session", "source_path"])
-    for number, start in enumerate(range(0, len(ordered), 100), start=1):
-        chunk = ordered.iloc[start : start + 100]
-        report.contact_sheet(
-            [(f"{start + i} {r.species[:4]} d{r.day}", args.output / "crops" / r.file) for i, r in enumerate(chunk.itertuples())],
-            args.output / "sheets" / f"sheet_{number:02d}.jpg",
-        )
+    write_sheets(frame, args.output)
     previews = sorted((args.output / "previews").glob("*.jpg"))
     report.contact_sheet(
         [(p.stem[:8], p) for p in previews], args.output / "sheets" / "previews.jpg", columns=6, cell=384

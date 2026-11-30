@@ -51,7 +51,7 @@ def best_threshold(truth: np.ndarray, probability: np.ndarray) -> float:
 
 def scores(truth: np.ndarray, predicted: np.ndarray, probability: np.ndarray) -> dict:
     """`predicted` dari ambang yang dipakai; `oracle` batas atas bila ambang dipilih pada data nilai."""
-    from sklearn.metrics import balanced_accuracy_score, roc_auc_score
+    from sklearn.metrics import balanced_accuracy_score, f1_score, roc_auc_score
 
     oracle = probability >= best_threshold(truth, probability)
     return {
@@ -61,6 +61,7 @@ def scores(truth: np.ndarray, predicted: np.ndarray, probability: np.ndarray) ->
         "balanced_accuracy_tuned": float(balanced_accuracy_score(truth, predicted)),
         "balanced_accuracy_oracle": float(balanced_accuracy_score(truth, oracle)),
         "accuracy": float((truth == (probability >= 0.5)).mean()),
+        "macro_f1": float(f1_score(truth, probability >= 0.5, average="macro", zero_division=0)),
         "recall_not_fresh": float((probability[truth == 1] >= 0.5).mean()),
         "recall_fresh": float((probability[truth == 0] < 0.5).mean()),
     }
@@ -97,7 +98,7 @@ def evaluate(features: dict[str, np.ndarray], y: np.ndarray, groups: np.ndarray,
 
 def bag_scores(truth, probability, groups, size: int, draws: int = 50, seed: int = 0) -> dict:
     """Rata-ratakan peluang `size` foto dari kelompok yang sama (satu lot ikan, satu hari)."""
-    from sklearn.metrics import balanced_accuracy_score
+    from sklearn.metrics import balanced_accuracy_score, f1_score
 
     rng = np.random.default_rng(seed)
     labels, means = [], []
@@ -109,7 +110,10 @@ def bag_scores(truth, probability, groups, size: int, draws: int = 50, seed: int
             labels.append(int(truth[picked].mean() >= 0.5))
             means.append(probability[picked].mean())
     labels, means = np.array(labels), np.array(means)
-    return {"photos": size, "balanced_accuracy": float(balanced_accuracy_score(labels, means >= 0.5))}
+    predicted = means >= 0.5
+    return {"photos": size, "balanced_accuracy": float(balanced_accuracy_score(labels, predicted)),
+            "accuracy": float((labels == predicted).mean()),
+            "macro_f1": float(f1_score(labels, predicted, average="macro", zero_division=0))}
 
 
 def reference_features(

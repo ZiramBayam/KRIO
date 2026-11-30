@@ -14,6 +14,29 @@ def _circle(size: int, radius: float) -> np.ndarray:
     return axis[None, :] ** 2 + axis[:, None] ** 2 <= radius**2
 
 
+def whole_view(image: Image.Image, box: tuple[float, float, float, float], view: str) -> Image.Image:
+    """Foto utuh: `utuh`, `ikan` (hanya kotak badan), atau `latar` (badan ditutup).
+
+    `box` adalah (kiri, atas, kanan, bawah) relatif terhadap ukuran gambar.
+    """
+    rgb = image.convert("RGB")
+    width, height = rgb.size
+    left, top, right, bottom = (round(box[0] * width), round(box[1] * height),
+                                round(box[2] * width), round(box[3] * height))
+    if view == "utuh":
+        return rgb
+    if view == "ikan":
+        side = max(right - left, bottom - top)
+        canvas = Image.new("RGB", (side, side), (127, 127, 127))
+        canvas.paste(rgb.crop((left, top, right, bottom)), ((side - (right - left)) // 2, (side - (bottom - top)) // 2))
+        return canvas
+    if view == "latar":
+        hidden = rgb.copy()
+        hidden.paste((127, 127, 127), (left, top, right, bottom))
+        return hidden
+    raise ValueError(f"tampilan tidak dikenal: {view}")
+
+
 def apply_view(image: Image.Image, view: str, size: int = 224) -> Image.Image:
     """`penuh`, `tengah` (potong 70%), `mata` (di luar lingkaran dihapus), atau
     `latar` (mata dihapus; hanya untuk memeriksa jalan pintas)."""

@@ -5,8 +5,9 @@ Data: Dataset C periode 2-3 (mata), Dataset D (potongan mata dan foto utuh,
 label organoleptik SNI 2729:2013 per spesies-hari), dan MFED (mata).
 Fitur beku beberapa backbone, histogram warna HSV, dan gabungannya.
 
-Tingkat uji, dari termudah ke tersulit: acak per foto, hari yang tidak dilatih,
-spesies yang tidak dilatih, keduanya, dan sumber foto yang tidak dilatih.
+Tingkat uji, dari termudah ke tersulit: acak per foto, sesi pagi/siang yang
+tidak dilatih, hari yang tidak dilatih (selang-seling lalu berurutan), spesies
+yang tidak dilatih, spesies dan hari, serta sumber foto yang tidak dilatih.
 Ditambah: ambang dari data latih, rata-rata beberapa foto, perbandingan dengan
 foto "sebelum", dan klasifikasi tanpa latihan memakai teks (SigLIP 2).
 
@@ -100,7 +101,9 @@ def rendered(frame: pd.DataFrame, folder: Path, render) -> list[str]:
 def day_protocols(frame: pd.DataFrame, y: np.ndarray) -> dict:
     return {
         "acak": splits.random_folds(y),
+        "tahan sesi": splits.group_folds(frame["capture"].to_numpy()),
         "tahan hari": splits.day_folds(frame),
+        "tahan blok hari": splits.block_folds(frame),
         "tahan spesies": splits.group_folds(frame["species"].to_numpy()),
         "tahan spesies dan hari": splits.species_and_day_folds(frame),
     }
@@ -185,7 +188,8 @@ def main() -> int:
 
     def dafif_columns(frame: pd.DataFrame) -> pd.DataFrame:
         day_text = frame["day"].astype(str)
-        return frame.assign(session="D" + day_text, lot_day=frame["species"] + " " + day_text,
+        # `capture` menyimpan nomor sesi pemotretan dalam sehari dari manifes.
+        return frame.assign(capture=frame["session"], session="D" + day_text, lot_day=frame["species"] + " " + day_text,
                             lot=frame["species"], order=frame["day"])
 
     fish = dataset.load_fish_eyes(args.inputs, args.workdir)

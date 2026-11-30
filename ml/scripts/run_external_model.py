@@ -6,9 +6,10 @@ Model: github.com/pramudithwee18-ship-it/fish-freshness-classification
 lisensi, sehingga bobot hanya diunduh untuk evaluasi dan tidak disimpan di sini.
 Berkas dikunci pada satu commit dan SHA-256; isinya hanya lapisan Keras standar.
 
-  1. Inferensi apa adanya pada Dataset C periode 2-3, potongan mata D, dan MFED.
+  1. Inferensi apa adanya pada Dataset C periode 2-3, potongan mata D, dan MFED,
+     juga dengan potongan tengah lebih sempit bila bingkai latihnya lebih ketat.
   2. Fitur lapisan pooling model itu dilatih ulang (regresi logistik) pada
-     skenario lintas sesi.
+     skenario lintas sesi, tiga kelas dan dua kelas.
 
 Keluaran: external_model.json
 """
@@ -26,7 +27,8 @@ from PIL import Image
 
 from ml.cv import dataset
 from ml.cv.external import binary_report
-from ml.cv.protocols import CROSS_SESSION, cross_session_mean, protocols
+from ml.cv.labels import binary_targets
+from ml.cv.protocols import CROSS_SESSION, binary_folds, cross_session_mean, protocols
 from ml.scripts.run_multisource import predict_folds
 
 COMMIT = "51479469ab4048df93159549afa35b606a7dd1b0"
@@ -36,6 +38,8 @@ URL = (
 )
 SHA256 = "6334eb0d94cb67a136bc183880dab497769a646cdd4eb0c469e57b67a754645c"
 THRESHOLDS = (0.5, 0.4478)
+CROPS = (1.0, 0.75, 0.55)
+"""Bagian sisi gambar yang dipertahankan di tengah."""
 REPOSITORY = Path(__file__).resolve().parents[2]
 
 
@@ -51,13 +55,16 @@ def load_model(workdir: Path):
     return tf.keras.models.load_model(path, compile=False)
 
 
-def batches(paths: list[str], size: int = 128):
+def batches(paths: list[str], crop: float = 1.0, size: int = 128):
     """Pra-proses seperti notebook pembuatnya: 224x224 nearest, skala 0-1."""
     for start in range(0, len(paths), size):
         rows = []
         for path in paths[start : start + size]:
             with Image.open(path) as image:
-                rows.append(np.asarray(image.convert("RGB").resize((224, 224), Image.NEAREST), np.float32) / 255.0)
+                rgb = image.convert("RGB")
+                margin_x, margin_y = (int(side * (1 - crop) / 2) for side in rgb.size)
+                rgb = rgb.crop((margin_x, margin_y, rgb.width - margin_x, rgb.height - margin_y))
+                rows.append(np.asarray(rgb.resize((224, 224), Image.NEAREST), np.float32) / 255.0)
         yield np.stack(rows)
 
 
@@ -86,11 +93,15 @@ def main() -> int:
     report = {"model": URL, "inference": {}, "transfer": {}}
     features = {}
     for name, frame in sources.items():
-        outputs = [both.predict_on_batch(batch) for batch in batches(frame["path"].tolist())]
-        probability = np.concatenate([o[0][:, 0] for o in outputs])
-        features[name] = np.concatenate([o[1] for o in outputs])
-        report["inference"][name] = binary_report(probability, frame["target"].to_numpy(), THRESHOLDS)
-        print(name, json.dumps(report["inference"][name]), flush=True)
+        report["inference"][name] = {}
+        for crop in CROPS:
+            outputs = [both.predict_on_batch(batch) for batch in batches(frame["path"].tolist(), crop)]
+            probability = np.concatenate([o[0][:, 0] for o in outputs])
+            if crop == 1.0:
+                features[name] = np.concatenate([o[1] for o in outputs])
+            result = binary_report(probability, frame["target"].to_numpy(), THRESHOLDS)
+            report["inference"][name][str(crop)] = result
+            print(name, crop, json.dumps(result), flush=True)
 
     y_fish = fish["target"].to_numpy()
     folds = protocols(fish)
@@ -103,7 +114,19 @@ def main() -> int:
         for scenario in CROSS_SESSION:
             fit, score = folds[scenario]
             scores[scenario] = predict_folds(x_all, y_all, [(np.concatenate([fit, more]), score)])["macro_f1"]
-        report["transfer"][label] = {**scores, "rata-rata": cross_session_mean(scores)}
+        binary = {}
+        for scenario in CROSS_SESSION:
+            fit, score = folds[scenario]
+            binary[scenario] = binary_folds(x_all, binary_targets(y_all), [(np.concatenate([fit, more]), score)])
+        report["transfer"][label] = {
+            **scores,
+            "rata-rata": cross_session_mean(scores),
+            "dua kelas": {
+                **binary,
+                **{f"rata-rata {key}": cross_session_mean({s: binary[s][key] for s in binary})
+                   for key in ("balanced_accuracy", "auc")},
+            },
+        }
         print(label, report["transfer"][label], flush=True)
     (args.output / "external_model.json").write_text(json.dumps(report, indent=1) + "\n")
     return 0

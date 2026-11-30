@@ -39,6 +39,10 @@ EYE_VARIANTS = {
     "clip-mata": (CLIP, lambda i: apply_view(i, "mata")),
     "convnext-grayworld": (CONVNEXT, lambda i: eye_view(i, None, "gray-world")),
     "convnext-abu": (CONVNEXT, lambda i: eye_view(i, None, "abu")),
+    # Radius 0,36: terbaik pada sapuan lintas sesi `optimize-eye`.
+    "convnext-mata36": (CONVNEXT, lambda i: eye_view(i, 0.36)),
+    "dinov2-mata36": (DINOV2, lambda i: eye_view(i, 0.36)),
+    "clip-mata36": (CLIP, lambda i: eye_view(i, 0.36)),
 }
 GROUPS = ("eye_C", "eye_MFED", "eye_D_mata", "whole_ikan", "whole_utuh")
 
@@ -99,6 +103,7 @@ def main() -> int:
     parser.add_argument("--inputs", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--workdir", type=Path, default=Path("/tmp/cv"))
+    parser.add_argument("--only", help="hanya fitur yang namanya memuat teks ini")
     args = parser.parse_args()
     groups = study_data.load(args.inputs, args.workdir)
     for group in GROUPS:
@@ -109,6 +114,8 @@ def main() -> int:
         folder = args.output / "features_more" / group
         folder.mkdir(parents=True, exist_ok=True)
         for key, run in jobs(group).items():
+            if args.only and args.only not in key:
+                continue
             destination = folder / f"{key}.npy"
             earlier = sorted(args.inputs.rglob(f"features_more/{group}/{key}.npy"))
             if earlier:

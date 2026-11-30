@@ -320,3 +320,15 @@ def test_ingest_skips_other_sources_while_device_is_simulated(client, database, 
 
     run.state = "finished"
     assert client.post("/api/ingest", json=background, headers=auth).status_code == 201
+
+
+def test_login_sets_http_only_session_cookie(database):
+    with TestClient(app, base_url="https://testserver") as browser:
+        response = login(browser)
+        assert response.status_code == 200
+        set_cookie = response.headers["set-cookie"].lower()
+        for part in ("krio_session=", "httponly", "secure", "samesite=strict", "path=/api"):
+            assert part in set_cookie
+        assert browser.get("/api/auth/me").json()["email"] == "admin@demo.com"
+        assert browser.post("/api/auth/logout").status_code == 204
+        assert browser.get("/api/auth/me").status_code == 401

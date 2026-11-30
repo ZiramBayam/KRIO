@@ -14,6 +14,11 @@ def _circle(size: int, radius: float) -> np.ndarray:
     return axis[None, :] ** 2 + axis[:, None] ** 2 <= radius**2
 
 
+BOX_MARGIN = 0.1
+"""Kotak deteksi kadang memotong kepala atau ekor, sehingga saat menyembunyikan
+badan kotak diperlebar relatif terhadap ukurannya."""
+
+
 def whole_view(image: Image.Image, box: tuple[float, float, float, float], view: str) -> Image.Image:
     """Foto utuh: `utuh`, `ikan` (hanya kotak badan), atau `latar` (badan ditutup).
 
@@ -31,8 +36,10 @@ def whole_view(image: Image.Image, box: tuple[float, float, float, float], view:
         canvas.paste(rgb.crop((left, top, right, bottom)), ((side - (right - left)) // 2, (side - (bottom - top)) // 2))
         return canvas
     if view == "latar":
+        dx, dy = round((right - left) * BOX_MARGIN), round((bottom - top) * BOX_MARGIN)
         hidden = rgb.copy()
-        hidden.paste((127, 127, 127), (left, top, right, bottom))
+        hidden.paste((127, 127, 127), (max(left - dx, 0), max(top - dy, 0),
+                                       min(right + dx, width), min(bottom + dy, height)))
         return hidden
     raise ValueError(f"tampilan tidak dikenal: {view}")
 

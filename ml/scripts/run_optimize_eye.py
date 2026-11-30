@@ -2,10 +2,11 @@
 """Optimasi klasifikasi dari area mata, dinilai lintas sesi. Dijalankan di Kaggle.
 
 Tahap 1: fitur beku. Radius area mata, normalisasi warna, backbone, dan data
-latih tambahan (MFED, D) disapu; skor = rata-rata macro-F1 tiga skenario lintas
-sesi Dataset C.
-Tahap 2: fine-tuning ConvNeXt-Base pada konfigurasi tampilan terbaik dengan dua
-strategi, epoch tetap (tanpa memilih epoch pada data nilai). Checkpoint ditulis
+latih tambahan (MFED, D) disapu. Angka pemilihan = rata-rata akurasi seimbang
+dua kelas (segar vs tidak segar) pada tiga skenario lintas sesi Dataset C;
+macro-F1 tiga kelas ikut dicatat.
+Tahap 2: fine-tuning dua kelas ConvNeXt-Base pada konfigurasi tampilan terbaik
+dengan dua strategi, epoch tetap (tanpa memilih epoch pada data nilai). Checkpoint ditulis
 tiap epoch dan saat loss latih membaik, sehingga run yang terputus dapat
 dilanjutkan (`push_kaggle --resume`).
 
@@ -24,8 +25,9 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from ml.cv import dataset, metrics
-from ml.cv.protocols import CROSS_SESSION, cross_session_mean, protocols
+from ml.cv import dataset
+from ml.cv.labels import BINARY_CLASSES, binary_targets
+from ml.cv.protocols import CROSS_SESSION, binary_folds, cross_session_mean, protocols
 from ml.cv.views import eye_view
 from ml.scripts.run_explore_features import extract
 from ml.scripts.run_multisource import Recorder, predict_folds
@@ -39,6 +41,24 @@ STRATEGIES = ("bertahap", "bertahap + mixstyle")
 REPOSITORY = Path(__file__).resolve().parents[2]
 
 
+def evaluate(x: np.ndarray, y: np.ndarray, folds: dict, appended: np.ndarray, training: str) -> dict:
+    """Skor lintas sesi dua kelas (untuk memilih) dan tiga kelas (pembanding)."""
+    binary, three = {}, {}
+    for scenario in CROSS_SESSION:
+        fit, score = folds[scenario]
+        if training != "C saja":
+            fit = np.concatenate([fit, appended])
+        binary[scenario] = binary_folds(x, binary_targets(y), [(fit, score)])
+        three[scenario] = predict_folds(x, y, [(fit, score)])["macro_f1"]
+    return {
+        "binary": binary,
+        "auc": cross_session_mean({s: binary[s]["auc"] for s in binary}),
+        "selection": cross_session_mean({s: binary[s]["balanced_accuracy"] for s in binary}),
+        "macro_f1_3": three,
+        "selection_3": cross_session_mean(three),
+    }
+
+
 def frozen_sweep(merged: pd.DataFrame, folds: dict, fish_count: int, record: Recorder) -> None:
     """Sapuan berurutan: radius, lalu warna, lalu backbone lain, lalu gabungan fitur."""
     y = merged["target"].to_numpy()
@@ -49,14 +69,8 @@ def frozen_sweep(merged: pd.DataFrame, folds: dict, fish_count: int, record: Rec
         x = extract(name, merged["path"].tolist(), lambda image: eye_view(image, radius, colour))
         cache.setdefault(f"{radius}|{colour}", []).append(x)
         for training in TRAININGS:
-            scores = {}
-            for scenario in CROSS_SESSION:
-                fit, score = folds[scenario]
-                if training != "C saja":
-                    fit = np.concatenate([fit, appended])
-                scores[scenario] = predict_folds(x, y, [(fit, score)])["macro_f1"]
             record.add(stage=1, method=name, radius=radius, colour=colour, training=training,
-                       scores=scores, selection=cross_session_mean(scores))
+                       **evaluate(x, y, folds, appended, training))
 
     for radius in RADII:
         run(SWEEP_BACKBONE, radius, "asli")
@@ -73,14 +87,8 @@ def frozen_sweep(merged: pd.DataFrame, folds: dict, fish_count: int, record: Rec
 
     joined = np.concatenate(cache[f"{top['radius']}|{top['colour']}"], axis=1)
     for training in TRAININGS:
-        scores = {}
-        for scenario in CROSS_SESSION:
-            fit, score = folds[scenario]
-            if training != "C saja":
-                fit = np.concatenate([fit, appended])
-            scores[scenario] = predict_folds(joined, y, [(fit, score)])["macro_f1"]
         record.add(stage=1, method="gabungan tiga backbone", radius=top["radius"], colour=top["colour"],
-                   training=training, scores=scores, selection=cross_session_mean(scores))
+                   training=training, **evaluate(joined, y, folds, appended, training))
 
 
 def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) -> None:
@@ -111,7 +119,16 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) ->
         def __getitem__(self, index):
             with Image.open(self.paths[index]) as image:
                 shown = eye_view(image, radius, colour)
-            return self.transform(v2.functional.pil_to_tensor(shown)), int(self.targets[index])
+            return self.transform(v2.functional.pil_to_tensor(shown)), int(self.targets[index] == 2)
+
+    def binary_scores(logits, truth) -> dict:
+        from sklearn.metrics import balanced_accuracy_score, roc_auc_score
+
+        margin = logits[:, 1] - logits[:, 0]
+        return {
+            "balanced_accuracy": float(balanced_accuracy_score(truth, margin >= 0)),
+            "auc": float(roc_auc_score(truth, margin)),
+        }
 
     def mixstyle(module, inputs, output):
         """Campur rata-rata dan sebaran fitur antar gambar (Zhou dkk., 2021)."""
@@ -129,7 +146,7 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) ->
         scores = {}
         for scenario in CROSS_SESSION:
             if record.done(stage=2, method=strategy, scenario=scenario):
-                scores[scenario] = next(r["macro_f1"] for r in record.rows
+                scores[scenario] = next(r["balanced_accuracy"] for r in record.rows
                                         if r.get("method") == strategy and r.get("scenario") == scenario)
                 continue
             fit, score = folds[scenario]
@@ -137,13 +154,14 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) ->
                 fit = np.concatenate([fit, np.arange(fish_count, len(merged))])
             train.seed_everything(42)
             random.seed(42)
-            model = timm.create_model(SWEEP_BACKBONE, pretrained=True, num_classes=3).cuda()
+            model = timm.create_model(SWEEP_BACKBONE, pretrained=True, num_classes=len(BINARY_CLASSES)).cuda()
             if "mixstyle" in strategy:
                 for stage in model.stages[:2]:
                     stage.register_forward_hook(mixstyle)
             mean, std = model.pretrained_cfg["mean"], model.pretrained_cfg["std"]
             part = merged.iloc[fit].assign(origin=source[fit])
-            counts = part.groupby(["origin", "target"])["path"].transform("size").to_numpy()
+            part = part.assign(binary=binary_targets(part["target"].to_numpy()))
+            counts = part.groupby(["origin", "binary"])["path"].transform("size").to_numpy()
             batches = DataLoader(
                 Eyes(part, mean, std, True), batch_size=48, num_workers=4, drop_last=True,
                 sampler=WeightedRandomSampler(torch.tensor(1.0 / counts), num_samples=len(part)),
@@ -191,9 +209,8 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) ->
                             else:
                                 slow.copy_(fast)
                 loss_now = total / len(batches)
-                logits, truth = train.predict_logits(model, check, "cuda")
-                now = metrics.summarize(truth, logits.argmax(1))["macro_f1"]
-                history.append({"epoch": epoch + 1, "train_loss": loss_now, "macro_f1": now})
+                now = binary_scores(*train.predict_logits(model, check, "cuda"))
+                history.append({"epoch": epoch + 1, "train_loss": loss_now, **now})
                 if loss_now < lowest:
                     lowest = loss_now
                     train.save_atomic({"model": model.state_dict(), "epoch": epoch + 1}, folder / "best.pt")
@@ -202,12 +219,12 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) ->
                      "optimizer": optimizer.state_dict(), "scaler": scaler.state_dict(),
                      "epoch": epoch + 1, "history": history, "lowest": lowest}, folder / "last.pt")
                 print(strategy, scenario, history[-1], flush=True)
-            smooth, truth = train.predict_logits(average, check, "cuda")
-            scores[scenario] = history[-1]["macro_f1"]
+            smooth = binary_scores(*train.predict_logits(average, check, "cuda"))
+            scores[scenario] = history[-1]["balanced_accuracy"]
             record.add(stage=2, method=strategy, scenario=scenario, radius=radius, colour=colour,
-                       training=training, macro_f1=scores[scenario],
-                       macro_f1_ema=metrics.summarize(truth, smooth.argmax(1))["macro_f1"],
-                       history=[round(row["macro_f1"], 4) for row in history])
+                       training=training, balanced_accuracy=scores[scenario], auc=history[-1]["auc"],
+                       balanced_accuracy_ema=smooth["balanced_accuracy"], auc_ema=smooth["auc"],
+                       history=[round(row["balanced_accuracy"], 4) for row in history])
             for checkpoint in folder.glob("*.pt"):
                 checkpoint.unlink()
             del model, average, optimizer

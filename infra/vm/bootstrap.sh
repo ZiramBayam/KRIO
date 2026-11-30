@@ -11,7 +11,8 @@ REPO=${KRIO_REPO:-https://github.com/ZiramBayam/KRIO.git}
 BRANCH=${1:-main}
 
 apt-get update -qq
-DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql rsync python3-venv >/dev/null
+DEBIAN_FRONTEND=noninteractive # libgomp1: OpenMP runtime that LightGBM (anomaly detection) loads at import.
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql rsync python3-venv libgomp1 >/dev/null
 id krio >/dev/null 2>&1 || useradd --create-home --shell /bin/bash krio
 
 secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(48))'; }

@@ -79,6 +79,9 @@ def login(client, email="admin@demo.com", password="password123"):
 def headers(client, email="admin@demo.com"):
     response = login(client, email)
     assert response.status_code == 200
+    # Tests authenticate with explicit bearer headers; drop the session cookie so
+    # requests without headers stay anonymous.
+    client.cookies.clear()
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 

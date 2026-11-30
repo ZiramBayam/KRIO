@@ -238,6 +238,121 @@ def test_emulator_http_to_postgres_to_devices(database):
             assert not thread.is_alive()
 
 
+def scan_now():
+    """Pemindaian yang pasti berjalan: scan_once dilewati selama pemindai terjadwal mengunci."""
+    for _ in range(200):
+        result = scan_once()
+        if result is not None:
+            return result
+        time.sleep(0.05)
+    pytest.fail("Alert scan never obtained its lock")
+
+
+def _replace_readings(database, code, temps, step_min=5):
+    """Ganti pembacaan satu perangkat dengan deret yang berakhir sekarang."""
+    end = datetime.now(timezone.utc).replace(microsecond=0)
+    device = seed_id(code)
+    with database, database.cursor() as cur:
+        cur.execute("SELECT id FROM shipments WHERE device_id = %s AND status = 'active'", (device,))
+        shipment = cur.fetchone()[0]
+        cur.execute("DELETE FROM alerts WHERE device_id = %s", (device,))
+        cur.execute("DELETE FROM readings WHERE device_id = %s", (device,))
+        for index, value in enumerate(temps):
+            ts = end - timedelta(minutes=step_min * (len(temps) - 1 - index))
+            cur.execute(
+                "INSERT INTO readings (device_id, ts, shipment_id, seq, temp_c) VALUES (%s, %s, %s, %s, %s)",
+                (device, ts, shipment, index, value),
+            )
+        cur.execute("UPDATE devices SET last_seen_at = %s WHERE id = %s", (end, device))
+    return device, str(shipment)
+
+
+def test_cooling_failure_and_door_opening_reach_shipment_timeline(client, database):
+    auth = headers(client)
+    failing, failing_shipment = _replace_readings(
+        database, "KRIO-0001", [2.0] * 30 + [2.0 + 1.2 * step for step in range(1, 9)]
+    )
+    opened, opened_shipment = _replace_readings(database, "KRIO-0002", [2.0] * 30 + [7.0, 7.0, 2.0])
+
+    scan_now()
+    scan_now()
+    listing = client.get("/api/alerts", headers=auth, params={"status": "all"}).json()
+
+    failure = [a for a in listing if a["device_id"] == failing and "terduga" in a["message"]]
+    assert [(a["kind"], a["severity"], a["shipment_id"]) for a in failure] == [
+        ("KEGAGALAN_PENDINGIN", "critical", failing_shipment)
+    ]
+    assert "lgbm-forecast-v1" in failure[0]["message"]
+
+    door = [a for a in listing if a["device_id"] == opened and a["kind"] == "PINTU_DIBUKA"]
+    assert [(a["severity"], a["shipment_id"]) for a in door] == [("info", opened_shipment)]
+    assert door[0]["resolved_at"] is not None
+    assert door[0]["id"] not in {a["id"] for a in client.get("/api/alerts", headers=auth).json()}
+
+
+def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, database):
+    auth = headers(client)
+
+    class Rising:
+        def residuals(self, readings, **_):
+            return []
+
+        def forecast(self, readings, **_):
+            now = max(ts for ts, _ in readings)
+            return [{"issued_at": now, "target_ts": now + timedelta(minutes=30), "horizon_min": 30,
+                     "predicted_c": 4.8, "model_version": "lgbm-forecast-v1"}]
+
+    device, _ = _replace_readings(database, "KRIO-0002", [3.0] * 15)
+    from services.alerting import scanner
+
+    original = scanner.forecast_model
+    scanner.forecast_model = lambda: Rising()
+    try:
+        scan_now()
+        scan_now()
+    finally:
+        scanner.forecast_model = original
+    found = [a for a in client.get("/api/alerts", headers=auth).json()
+             if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
+    assert len(found) == 1 and found[0]["severity"] == "warning"
+
+
+def test_shelf_life_state_is_updated_and_served(client, database):
+    from services.api.main import refresh_shelf_life_once
+
+    auth = headers(client)
+    device, shipment = _replace_readings(database, "KRIO-0001", [2.0] * 36)
+    with database, database.cursor() as cur:
+        cur.execute("DELETE FROM shelf_life_states WHERE shipment_id = %s", (shipment,))
+    for _ in range(200):
+        refresh_shelf_life_once()
+        with database, database.cursor() as cur:
+            cur.execute(
+                "SELECT remaining_pct, projected_pct_60m, mkt_c, updated_at "
+                "FROM shelf_life_states WHERE shipment_id = %s", (shipment,),
+            )
+            stored = cur.fetchone()
+        if stored:
+            break
+        time.sleep(0.05)
+    remaining, projected, mkt, updated_at = stored
+    assert 98 < projected < remaining < 100
+    assert mkt == pytest.approx(2.0, abs=0.01)
+
+    url = f"/api/shipments/{shipment}/shelf-life"
+    body = client.get(url, headers=auth).json()
+    assert body["remaining_pct"] == pytest.approx(remaining, abs=0.01)
+    assert body["projection_model_version"] == "lgbm-forecast-v1"
+    assert datetime.fromisoformat(body["updated_at"]) == updated_at
+    assert client.get(url).status_code == 401
+    assert client.get(url, headers=headers(client, "other@test.local")).status_code == 404
+
+    with database, database.cursor() as cur:
+        cur.execute("DELETE FROM readings WHERE device_id = %s", (device,))
+    empty = client.get(url, headers=auth).json()
+    assert empty["remaining_pct"] is None and empty["shipment_id"] == shipment
+
+
 class ClientSink:
     """Send emulator payloads through the in-process API, like HttpSink does."""
 
@@ -282,7 +397,7 @@ def test_simulation_runs_scenario_through_ingest(client, database, monkeypatch):
     assert [e["text"] for e in state["events"]][:2] == ["Simulasi dimulai", "Pendingin berhenti bekerja"]
     assert client.get("/api/simulation", headers=other).json() is None
 
-    scan_once()
+    scan_now()
     active = client.get("/api/alerts", headers=auth).json()
     assert any(a["device_id"] == device["id"] and a["kind"] == "KEGAGALAN_PENDINGIN" for a in active)
 

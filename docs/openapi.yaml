@@ -278,6 +278,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/shipments/{shipment_id}/shelf-life:
+    get:
+      summary: Shelf Life
+      operationId: shelf_life_api_shipments__shipment_id__shelf_life_get
+      security:
+      - HTTPBearer: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShelfLife'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/ingest:
     post:
       summary: Ingest
@@ -601,6 +628,48 @@ components:
       - access_token
       - user
       title: Session
+    ShelfLife:
+      properties:
+        shipment_id:
+          type: string
+          format: uuid
+          title: Shipment Id
+        updated_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Updated At
+        accumulated_decay:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Accumulated Decay
+        remaining_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Remaining Pct
+        projected_pct_60m:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Projected Pct 60M
+        mkt_c:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Mkt C
+        projection_model_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Projection Model Version
+      type: object
+      required:
+      - shipment_id
+      title: ShelfLife
+      description: Estimasi berbasis parameter literatur yang belum dikalibrasi lokal.
     Shipment:
       properties:
         id:

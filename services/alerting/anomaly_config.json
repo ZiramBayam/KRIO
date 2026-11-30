@@ -1,0 +1,11 @@
+{
+  "horizon_min": 30,
+  "model_version": "lgbm-forecast-v1",
+  "sigma_validation_c": 0.1243,
+  "sensor_noise_c": 0.3,
+  "sigma_c": 0.3,
+  "excursion_sigma_multiplier": 3.5,
+  "door_open_max_minutes": 15.0,
+  "cooling_failure_min_minutes": 20.0,
+  "cusum_k_c": 0.15
+}

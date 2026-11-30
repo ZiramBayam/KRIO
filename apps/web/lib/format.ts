@@ -25,6 +25,8 @@ export function alertStatus(a: Alert): Status {
 export const KIND_LABEL: Record<string, string> = {
   KEGAGALAN_PENDINGIN: "Suhu keluar dari batas",
   DEVICE_OFFLINE: "Perangkat offline",
+  PINTU_DIBUKA: "Pintu boks dibuka",
+  PREDICTED_EXCURSION: "Suhu diprediksi keluar batas",
 };
 
 const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });

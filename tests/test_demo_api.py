@@ -491,4 +491,7 @@ def test_forecast_job_stores_rows_once_per_reading_and_serves_them(client, datab
     with database, database.cursor() as cur:
         cur.execute("UPDATE readings SET ts = ts - interval '2 hours' WHERE device_id = %s", (device,))
         cur.execute("DELETE FROM forecasts")
-    assert forecasts.refresh_forecasts(database, Fixed()) == 0
+    forecasts.refresh_forecasts(database, Fixed())
+    with database, database.cursor() as cur:
+        cur.execute("SELECT count(*) FROM forecasts WHERE device_id = %s", (device,))
+        assert cur.fetchone()[0] == 0

@@ -164,8 +164,9 @@ def test_shipment_readings_and_alerts(client, database):
         assert chart.status_code == 200
         assert len(chart.json()) >= hours * 11
 
+    # The seed creates no alerts; every alert in the demo comes from the scanner.
     baseline = client.get("/api/alerts", headers=auth).json()
-    assert len(baseline) == 2
+    assert baseline == []
     code = "KRIO-0001"
     payload = build_payload(DeviceConfig(code), end, 1, 12)
     assert client.post("/api/ingest", json=payload, headers=device_headers(code)).status_code == 201

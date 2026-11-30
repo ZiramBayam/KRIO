@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 import psycopg2
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -15,7 +17,10 @@ from pydantic import BaseModel
 from services.alerting.scanner import forecast_model, scan
 from services.shelflife.repository import refresh_active
 
-from . import auth, dashboard, forecasts, manage, shelflife, simulation, telemetry
+from . import (
+    alert_email, auth, dashboard, errors, forecasts, manage, packet_loss, quality, reports,
+    shelflife, simulation, telemetry,
+)
 from .db import transaction
 
 load_dotenv()
@@ -84,6 +89,18 @@ async def schedule_alerts(stop: asyncio.Event):
             continue
 
 
+async def schedule_email(stop: asyncio.Event):
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(alert_email.send_pending)
+        except Exception:
+            logger.warning("Scheduled email delivery failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=30)
+        except TimeoutError:
+            continue
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     for name in ("JWT_SECRET_KEY", "KRIO_DEVICE_SECRET"):
@@ -93,15 +110,19 @@ async def lifespan(app: FastAPI):
     if not os.getenv("DATABASE_URL"):
         raise RuntimeError("DATABASE_URL is required")
     stop = asyncio.Event()
-    task = asyncio.create_task(schedule_alerts(stop))
+    tasks = [asyncio.create_task(worker(stop)) for worker in (schedule_alerts, schedule_email)]
     try:
         yield
     finally:
         stop.set()
-        await task
+        await asyncio.gather(*tasks)
 
 
-app = FastAPI(title="KRIO Demo API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="KRIO Demo API", version="1.0.0", lifespan=lifespan,
+    responses={"default": {"model": errors.ErrorResponse, "description": "Error"},
+               422: {"model": errors.ErrorResponse, "description": "Validation error"}},
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -115,22 +136,41 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(StarletteHTTPException)
+def http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    return errors.response(exc.status_code, exc.detail, exc.headers)
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    issues = [
+        {"field": ".".join(map(str, error["loc"])), "message": error["msg"]}
+        for error in exc.errors()
+    ]
+    return errors.response(422, issues)
+
+
 @app.exception_handler(psycopg2.OperationalError)
 def database_unavailable(request: Request, exc: Exception) -> JSONResponse:
-    return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+    return errors.response(503, "Database unavailable")
+
+
+@app.exception_handler(Exception)
+def internal_error(request: Request, exc: Exception) -> JSONResponse:
+    return errors.response(500, "Internal server error")
 
 
 class Health(BaseModel):
     status: str
 
 
-@app.get("/api/health", response_model=Health, responses={503: {"model": Health}})
+@app.get("/api/health", response_model=Health, responses={503: {"model": errors.ErrorResponse}})
 def health():
     try:
         with transaction() as cur:
             cur.execute("SELECT 1")
     except psycopg2.Error:
-        return JSONResponse(status_code=503, content={"status": "unavailable"})
+        return errors.response(503, "Database unavailable")
     return {"status": "ok"}
 
 
@@ -141,6 +181,9 @@ app.include_router(forecasts.router, prefix="/api")
 app.include_router(manage.router, prefix="/api")
 app.include_router(telemetry.router, prefix="/api")
 app.include_router(simulation.router, prefix="/api")
+app.include_router(packet_loss.router, prefix="/api")
+app.include_router(quality.router, prefix="/api")
+app.include_router(reports.router, prefix="/api")
 
 
 def openapi():
@@ -150,6 +193,12 @@ def openapi():
         components = document.setdefault("components", {}).setdefault("schemas", {})
         components.update(schema.pop("$defs", {}))
         components["Telemetry"] = schema
+        error_content = {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}}
+        for operations in document["paths"].values():
+            for operation in operations.values():
+                for status, response in operation["responses"].items():
+                    if status.isdigit() and 400 <= int(status) <= 599:
+                        response.setdefault("content", error_content)
     return app.openapi_schema
 
 

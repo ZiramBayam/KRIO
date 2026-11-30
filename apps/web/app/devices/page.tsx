@@ -30,7 +30,7 @@ function Detail() {
   const forecasts = useForecasts(id, Date.now() - RANGES[range].hours * 3600_000);
 
   const d = device.data;
-  const measured = (readings.data ?? []).map((r) => ({ x: new Date(r.ts).getTime(), temp_c: r.temp_c }));
+  const measured = (readings.data ?? []).map((r) => ({ x: new Date(r.ts).getTime(), temp_c: r.temp_c, buffered: r.buffered }));
   const points = withForecasts(measured, forecasts.data);
   const mine = (alerts.data ?? []).filter((a) => a.device_id === id).slice(0, 8);
 

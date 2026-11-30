@@ -65,8 +65,8 @@ class PostgresSink:
         with self.conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO readings (device_id, ts, seq, temp_c, rh_pct, batt_v, rssi, lat, lon, buffered)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO readings (device_id, ts, seq, temp_c, rh_pct, batt_v, rssi, lat, lon, buffered, sample_count)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (device_id, ts) DO NOTHING
                 """,
                 (
@@ -80,11 +80,16 @@ class PostgresSink:
                     gps.get("lat"),
                     gps.get("lon"),
                     payload.get("buffered", False),
+                    payload.get("sample_count", 1),
                 ),
             )
 
     def close(self) -> None:
         self.conn.close()
+
+
+class ConnectionUnavailable(RuntimeError):
+    """A transport failure that can be retried after connectivity returns."""
 
 
 class HttpSink:
@@ -116,9 +121,11 @@ class HttpSink:
                 response.read()
         except HTTPError as exc:
             with exc:
+                if exc.code in (502, 503, 504):
+                    raise ConnectionUnavailable(f"Ingest unavailable (HTTP {exc.code})") from None
                 raise RuntimeError(f"API ingest rejected telemetry (HTTP {exc.code})") from None
-        except URLError:
-            raise RuntimeError("Could not connect to the ingest API") from None
+        except (URLError, TimeoutError, ConnectionError):
+            raise ConnectionUnavailable("Could not connect to the ingest API") from None
 
     def close(self) -> None:
         pass

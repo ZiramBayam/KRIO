@@ -398,6 +398,9 @@ def test_simulation_runs_scenario_through_ingest(client, database, monkeypatch):
         time.sleep(0.05)
     assert state["state"] == "finished", state
     assert state["sent"] > 0
+    with database, database.cursor() as cur:
+        cur.execute("SELECT count(*) FROM readings WHERE device_id = %s AND simulated", (device["id"],))
+        assert cur.fetchone()[0] == state["sent"]
     assert [e["text"] for e in state["events"]][:2] == ["Simulasi dimulai", "Pendingin berhenti bekerja"]
     assert client.get("/api/simulation", headers=other).json() is None
 
@@ -585,3 +588,171 @@ def test_register_creates_owner_in_new_tenant(database):
         assert created.json()["user"]["role"] == "owner"
         assert browser.get("/api/auth/me").json()["email"] == "baru@lautbiru.test"
         assert browser.get("/api/devices").json() == []  # new tenant sees nothing from the demo tenant
+
+
+def test_backlog_report_cache_and_tenant_isolation(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("KRIO_DATA_DIR", str(tmp_path))
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    shipment = client.get("/api/shipments", headers=auth).json()[0]["id"]
+    url = f"/api/shipments/{shipment}/report"
+    assert client.get(url, headers=other).status_code == 404
+    first = client.get(url, headers=auth)
+    assert first.status_code == 200, first.text
+    assert first.headers["content-type"] == "application/pdf"
+    assert first.content.startswith(b"%PDF")
+    assert client.get(url, headers=auth).content == first.content
+    regenerated = client.get(url, headers=auth, params={"force": "true"})
+    assert regenerated.status_code == 200
+    assert len(list(tmp_path.rglob("*.pdf"))) == 2
+
+
+def test_backlog_photos_public_link_expiry_and_retry(client, database, tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image
+
+    from services.api import quality
+
+    monkeypatch.setenv("KRIO_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(quality, "freshness_model", lambda: None)
+    stream = BytesIO()
+    Image.new("RGB", (20, 20), "blue").save(stream, "PNG")
+    raw = stream.getvalue()
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    shipment = next(row for row in client.get("/api/shipments", headers=auth).json()
+                    if row["status"] == "active")["id"]
+    checks = f"/api/shipments/{shipment}/quality-checks"
+    links = f"/api/shipments/{shipment}/photo-links"
+
+    assert client.get(checks, headers=other).status_code == 404
+    assert client.post(links, headers=other).status_code == 404
+    before = client.post(checks, headers={**auth, "Content-Type": "image/png"}, content=raw)
+    assert before.status_code == 201, before.text
+    assert before.json()["freshness_class"] is None
+    photo = f"{checks}/{before.json()['id']}/photo"
+    assert client.get(photo, headers=other).status_code == 404
+    assert client.get(photo, headers=auth).content.startswith(b"\xff\xd8")
+
+    token = client.post(links, headers=auth).json()["token"]
+    public = f"/api/public/photo-links/{token}"
+    assert set(client.get(public).json()) == {"expires_at"}
+    assert client.post(public + "/upload", headers={"Content-Type": "image/png"}, content=b"invalid").status_code == 422
+    assert client.post(public + "/upload", headers={"Content-Type": "image/png"}, content=raw).status_code == 204
+    assert client.post(public + "/upload", headers={"Content-Type": "image/png"}, content=raw).status_code == 404
+    assert client.get(public).status_code == 404
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    concurrent_token = client.post(links, headers=auth).json()["token"]
+    concurrent_path = f"/api/public/photo-links/{concurrent_token}/upload"
+
+    def attempt(_):
+        return client.post(concurrent_path, headers={"Content-Type": "image/png"}, content=raw).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(attempt, range(2))) == [204, 404]
+
+    observed = client.get(checks, headers=auth).json()
+    assert [row["stage"] for row in observed] == ["before", "after", "after"]
+    older = client.post(links, headers=auth).json()["token"]
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE shipment_photo_links SET created_at = now() - interval '2 days', "
+                    "expires_at = now() - interval '1 day' WHERE token = %s", (quality.token_key(older),))
+    assert client.get(f"/api/public/photo-links/{older}").status_code == 404
+
+
+def test_backlog_api_error_shape(client):
+    unauthorized = client.get("/api/auth/me")
+    assert unauthorized.status_code == 401
+    assert unauthorized.headers["WWW-Authenticate"] == "Bearer"
+    assert set(unauthorized.json()["error"]) == {"code", "message"}
+    invalid = client.post("/api/auth/login", json={})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert "password" in invalid.json()["error"]["message"]
+
+
+def test_backlog_packet_loss_tracks_wrap_and_late_readings(client, database):
+    from services.api.packet_loss import missing_packets
+
+    assert missing_packets(10, 12, 1, "cellular") == 1
+    assert missing_packets(10, 10000, 1, "cellular") == 9989
+    assert missing_packets(65535, 0, 1, "lora") == 0
+    assert missing_packets(65534, 1, 2, "lora") == 1
+
+    with database, database.cursor() as cur:
+        cur.execute("""INSERT INTO devices (tenant_id, device_id, label, link_type)
+                       VALUES (%s, 'KRIO-LOSS-TEST', 'Loss test', 'cellular') RETURNING id""",
+                    (seed_id("tenant"),))
+        device_id = cur.fetchone()[0]
+    auth = headers(client)
+    code = "KRIO-LOSS-TEST"
+    start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=1)
+
+    def ingest(offset, seq, buffered=False):
+        message = build_payload(DeviceConfig(code), start + timedelta(seconds=offset), seq, 2.0,
+                                buffered=buffered)
+        assert client.post("/api/ingest", headers=device_headers(code), json=message).status_code == 201
+
+    ingest(0, 1)
+    ingest(3, 4)
+    day = (start + timedelta(seconds=3)).date().isoformat()
+    url = f"/api/devices/{device_id}/packet-loss"
+    assert client.get(url, headers=auth, params={"day": day}).json()["missing_packets"] == 2
+    ingest(1, 2, buffered=True)
+    assert client.get(url, headers=auth, params={"day": day}).json()["missing_packets"] == 1
+    history = client.get("/api/readings", headers=auth, params={"device_id": device_id}).json()
+    assert any(row["buffered"] for row in history)
+
+
+def test_backlog_smtp_uses_tenant_recipients_and_cooldown(database, monkeypatch):
+    from services.api import alert_email
+
+    sent = []
+
+    class SMTP:
+        def __init__(self, host, port, timeout):
+            assert (host, port, timeout) == ("smtp.test", 587, 5)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def starttls(self, context):
+            assert context
+
+        def send_message(self, message, to_addrs):
+            sent.append((message, to_addrs))
+            return {}
+
+    monkeypatch.setattr(alert_email.smtplib, "SMTP", SMTP)
+    monkeypatch.setenv("KRIO_SMTP_HOST", "smtp.test")
+    monkeypatch.setenv("KRIO_SMTP_PORT", "587")
+    monkeypatch.setenv("KRIO_SMTP_FROM", "krio@test.local")
+    monkeypatch.delenv("KRIO_SMTP_USERNAME", raising=False)
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE alerts SET email_pending_at = NULL")
+        cur.execute("""INSERT INTO devices (tenant_id, device_id, label, link_type)
+                       VALUES (%s, 'KRIO-EMAIL-TEST', 'Email test', 'cellular') RETURNING id""",
+                    (seed_id("tenant"),))
+        device = cur.fetchone()[0]
+
+    def alert():
+        with database, database.cursor() as cur:
+            cur.execute("""
+                INSERT INTO alerts (tenant_id, device_id, kind, severity, raised_at, message)
+                VALUES (%s, %s, 'DEVICE_OFFLINE', 'warning', now(), 'Perangkat offline')
+                """, (seed_id("tenant"), device))
+
+    alert()
+    alert_email.send_pending()
+    alert()
+    alert_email.send_pending()
+    assert len(sent) == 1
+    email, recipients = sent[0]
+    assert set(recipients) == {"admin@demo.com", "operator@demo.com"}
+    assert f"/devices/?id={device}" in email.get_content()

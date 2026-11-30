@@ -24,6 +24,8 @@ import pandas as pd
 
 from ml.cv import combine, splits, study, study_data
 from ml.cv.protocols import CROSS_SESSION, protocols
+from ml.scripts.run_explore_features import extract
+from ml.scripts.run_extract_more import EYE_VARIANTS
 
 PARTS = ("C", "D-mata", "D-utuh", "lintas")
 MAIN = ("convnext", "dinov2", "siglip2")
@@ -42,6 +44,18 @@ def load_features(inputs: Path, group: str, count: int) -> dict[str, np.ndarray]
     if not result:
         raise FileNotFoundError(f"fitur {group} tidak ditemukan")
     return result
+
+
+def add_close_eye(features: dict, paths: list[str], folder: Path) -> dict:
+    """Hitung fitur area mata radius 0,36 bila belum disertakan (cukup cepat di CPU)."""
+    for key, (name, view) in EYE_VARIANTS.items():
+        if not key.endswith("mata36") or key in features:
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        features[key] = np.nan_to_num(extract(name, paths, view).astype(np.float32))
+        np.save(folder / f"{key}.npy", features[key])
+        print("fitur dihitung", folder.name, key, features[key].shape, flush=True)
+    return features
 
 
 class Recorder:
@@ -162,20 +176,26 @@ def main() -> int:
     eye_d, y_eye = groups["eye_D_mata"]
     whole, y_whole = groups["whole"]
     mfed, y_mfed = groups["eye_MFED"]
-    read = lambda group: load_features(args.inputs, group, len(groups[group][0]))  # noqa: E731
+    def read(group: str, close: bool = False) -> dict:
+        frame = groups[group][0]
+        features = load_features(args.inputs, group, len(frame))
+        if close:
+            add_close_eye(features, frame["path"].tolist(), args.output / "features_more" / group)
+        return features
+
 
     for part in args.part or PARTS:
         result = args.output / f"combine_{part}.json"
         previous = sorted(args.inputs.rglob(result.name))
         record = Recorder(result, json.loads(previous[0].read_text()) if previous else [])
         if part == "C":
-            features = read("eye_C")
+            features = read("eye_C", close=True)
             folds = protocols(fish)
             cross = [folds[s] for s in CROSS_SESSION]
             adapt(part, "lintas sesi", features, fish, y_fish, cross, record)
             run_nested(part, "lintas sesi", features, fish, y_fish, cross, record, False)
             run_nested(part, "acak", features, fish, y_fish, splits.random_folds(y_fish), record, False)
-            others = [read("eye_MFED"), read("eye_D_mata")]
+            others = [read("eye_MFED", close=True), read("eye_D_mata", close=True)]
             keys = sorted(set(features).intersection(*others))
             stacked = {k: np.concatenate([features[k], others[0][k], others[1][k]]) for k in keys}
             frame = pd.concat([fish, mfed, eye_d], ignore_index=True)
@@ -188,7 +208,7 @@ def main() -> int:
             run_nested(part, "lintas sesi + MFED + D", stacked, frame, labels, augmented, record, False)
         elif part in ("D-mata", "D-utuh"):
             if part == "D-mata":
-                frame, y, features = eye_d, y_eye, read("eye_D_mata")
+                frame, y, features = eye_d, y_eye, read("eye_D_mata", close=True)
             else:
                 body = load_features(args.inputs, "whole_ikan", len(whole))
                 full = load_features(args.inputs, "whole_utuh", len(whole))
@@ -216,8 +236,9 @@ def main() -> int:
             for protocol, folds in plans.items():
                 run_nested(part, protocol, features, frame, y, folds, record, True)
         else:
-            sets = {"C": (fish, y_fish, read("eye_C")), "MFED": (mfed, y_mfed, read("eye_MFED")),
-                    "D": (eye_d, y_eye, read("eye_D_mata"))}
+            sets = {"C": (fish, y_fish, read("eye_C", close=True)),
+                    "MFED": (mfed, y_mfed, read("eye_MFED", close=True)),
+                    "D": (eye_d, y_eye, read("eye_D_mata", close=True))}
             keys = sorted(set.intersection(*(set(v[2]) for v in sets.values())))
             frame = pd.concat([v[0].assign(source=n) for n, v in sets.items()], ignore_index=True)
             frame["session"] = frame["source"] + frame["session"].astype(str)

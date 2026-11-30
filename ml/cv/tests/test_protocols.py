@@ -5,6 +5,8 @@ import pandas as pd
 from PIL import Image
 
 from ml.cv.protocols import CROSS_SESSION, RANDOM_REFERENCE, cross_session_mean, protocols
+from ml.cv.labels import binary_targets
+from ml.cv.protocols import binary_folds
 from ml.cv.views import apply_view, eye_view, whole_view
 
 
@@ -74,6 +76,17 @@ class TampilanTest(unittest.TestCase):
     def test_tampilan_asing_ditolak(self):
         with self.assertRaises(ValueError):
             apply_view(self.image, "insang")
+
+
+class DuaKelasTest(unittest.TestCase):
+    def test_hanya_tidak_segar_menjadi_satu(self):
+        self.assertEqual(binary_targets(np.array([0, 1, 2, 1])).tolist(), [0, 0, 1, 0])
+
+    def test_fitur_yang_memisahkan_memberi_skor_penuh(self):
+        y = np.array([0, 1] * 20)
+        x = np.column_stack([y * 10.0, np.ones(40)])
+        result = binary_folds(x, y, [(np.arange(20), np.arange(20, 40))])
+        self.assertEqual(result, {"balanced_accuracy": 1.0, "auc": 1.0})
 
 
 if __name__ == "__main__":

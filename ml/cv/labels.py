@@ -13,7 +13,14 @@ import numpy as np
 from PIL import Image
 
 CLASSES = ("sangat_segar", "segar", "tidak_segar")
+BINARY_CLASSES = ("segar", "tidak_segar")
+"""Versi dua kelas untuk percobaan: sangat_segar dan segar digabung."""
 C_CLASS_NAMES = {"Highly Fresh": "sangat_segar", "Fresh": "segar", "Not Fresh": "tidak_segar"}
+
+def binary_targets(targets: np.ndarray) -> np.ndarray:
+    """Indeks tiga kelas menjadi 1 bila tidak_segar, selain itu 0."""
+    return (np.asarray(targets) == CLASSES.index("tidak_segar")).astype(int)
+
 
 # Tiga periode pemotretan Dataset C (tanggal pada nama berkas, tahun 2019).
 C_PERIODS = {

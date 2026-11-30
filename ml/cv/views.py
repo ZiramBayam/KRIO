@@ -44,6 +44,29 @@ def whole_view(image: Image.Image, box: tuple[float, float, float, float], view:
     raise ValueError(f"tampilan tidak dikenal: {view}")
 
 
+def eye_view(image: Image.Image, radius: float | None, colour: str = "asli", size: int = 224) -> Image.Image:
+    """Area mata dengan radius tertentu (None = seluruh potongan) dan normalisasi warna.
+
+    `colour`: `asli`, `gray-world` (samakan rata-rata kanal), atau `abu` (tanpa warna).
+    Normalisasi dihitung dari seluruh potongan sebelum bagian luar dihapus.
+    """
+    rgb = image.convert("RGB").resize((size, size), Image.BILINEAR)
+    values = np.asarray(rgb, dtype=np.float32)
+    if colour == "gray-world":
+        means = values.reshape(-1, 3).mean(0)
+        values = values * (means.mean() / np.maximum(means, 1.0))
+    elif colour == "abu":
+        grey = values @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+        low, high = np.percentile(grey, (1, 99))
+        values = np.repeat(((grey - low) * 255.0 / max(high - low, 1.0))[..., None], 3, axis=2)
+    elif colour != "asli":
+        raise ValueError(f"normalisasi warna tidak dikenal: {colour}")
+    values = values.clip(0, 255).astype(np.uint8)
+    if radius is not None:
+        values[~_circle(size, radius)] = 127
+    return Image.fromarray(values)
+
+
 def apply_view(image: Image.Image, view: str, size: int = 224) -> Image.Image:
     """`penuh`, `tengah` (potong 70%), `mata` (di luar lingkaran dihapus), atau
     `latar` (mata dihapus; hanya untuk memeriksa jalan pintas)."""

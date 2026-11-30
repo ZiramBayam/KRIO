@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from services.alerting.scanner import forecast_model, scan
 from services.shelflife.repository import refresh_active
 
-from . import auth, dashboard, shelflife, simulation, telemetry
+from . import auth, dashboard, forecasts, shelflife, simulation, telemetry
 from .db import transaction
 
 load_dotenv()
@@ -48,6 +48,21 @@ def refresh_shelf_life_once() -> int | None:
         conn.close()
 
 
+def refresh_forecasts_once() -> int | None:
+    """Store new 30 and 60 minute forecasts for devices on an active shipment (#112)."""
+    model = forecast_model()
+    if model is None:
+        return None
+    conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=5)
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_xact_lock(%s)", (847206187,))
+            if cur.fetchone()[0]:
+                return forecasts.refresh_forecasts(conn, model)
+    finally:
+        conn.close()
+
+
 async def schedule_alerts(stop: asyncio.Event):
     while not stop.is_set():
         try:
@@ -58,6 +73,10 @@ async def schedule_alerts(stop: asyncio.Event):
             await asyncio.to_thread(refresh_shelf_life_once)
         except Exception:  # noqa: BLE001 - penjadwal tidak boleh berhenti
             logger.warning("Scheduled shelf life update failed", exc_info=True)
+        try:
+            await asyncio.to_thread(refresh_forecasts_once)
+        except Exception:  # noqa: BLE001 - a failed forecast is only logged
+            logger.warning("Scheduled forecast failed", exc_info=True)
         try:
             # Scan faster while a dashboard simulation compresses time.
             await asyncio.wait_for(stop.wait(), timeout=5 if simulation.any_running() else 30)
@@ -118,6 +137,7 @@ def health():
 app.include_router(auth.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(shelflife.router, prefix="/api")
+app.include_router(forecasts.router, prefix="/api")
 app.include_router(telemetry.router, prefix="/api")
 app.include_router(simulation.router, prefix="/api")
 

@@ -306,6 +306,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/forecasts:
+    get:
+      summary: Forecasts
+      description: 'Forecasts issued for one device, oldest first (default: the last
+        6 hours).'
+      operationId: forecasts_api_forecasts_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: To
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Forecast'
+                title: Response Forecasts Api Forecasts Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/ingest:
     post:
       summary: Ingest
@@ -550,6 +601,36 @@ components:
       - at
       - text
       title: Event
+    Forecast:
+      properties:
+        issued_at:
+          type: string
+          format: date-time
+          title: Issued At
+        horizon_min:
+          type: integer
+          enum:
+          - 30
+          - 60
+          title: Horizon Min
+        target_ts:
+          type: string
+          format: date-time
+          title: Target Ts
+        predicted_c:
+          type: number
+          title: Predicted C
+        model_version:
+          type: string
+          title: Model Version
+      type: object
+      required:
+      - issued_at
+      - horizon_min
+      - target_ts
+      - predicted_c
+      - model_version
+      title: Forecast
     HTTPValidationError:
       properties:
         detail:

@@ -1,8 +1,10 @@
 import unittest
 
 import numpy as np
+import pandas as pd
 
 from ml.cv import study
+from ml.cv.splits import block_folds
 
 
 class StudiDuaKelasTest(unittest.TestCase):
@@ -49,6 +51,15 @@ class StudiDuaKelasTest(unittest.TestCase):
         delta, usable = study.reference_features(x, lot, order)
         self.assertEqual(delta[:, 0].tolist(), [-1.0, 1.0, 8.0, 0.0, 4.0])
         self.assertEqual(usable.tolist(), [False, False, True, False, True])
+
+
+class BlokHariTest(unittest.TestCase):
+    def test_setiap_hari_dinilai_sekali_tanpa_tetangga_dalam_blok(self):
+        frame = pd.DataFrame({"day": list(range(1, 12))})
+        folds = block_folds(frame)
+        self.assertEqual(sorted(int(i) for _, score in folds for i in score), list(range(11)))
+        for fit, score in folds:
+            self.assertEqual(set(fit) & set(score), set())
 
 
 if __name__ == "__main__":

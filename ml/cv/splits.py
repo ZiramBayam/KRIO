@@ -29,6 +29,15 @@ def group_folds(values: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
     return [(np.flatnonzero(values != v), np.flatnonzero(values == v)) for v in np.unique(values)]
 
 
+DAY_BLOCKS = ((1, 2), (3, 4), (5, 6), (7, 8), (9, 10, 11))
+
+
+def block_folds(frame: pd.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Tahan hari berurutan: tahap penyimpanan yang dinilai tidak punya tetangga di data latih."""
+    day = frame["day"].to_numpy()
+    return [(np.flatnonzero(~np.isin(day, held)), np.flatnonzero(np.isin(day, held))) for held in DAY_BLOCKS]
+
+
 def species_and_day_folds(frame: pd.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
     """Paling ketat: spesies dan hari yang dinilai sama-sama tidak dilatih."""
     day, species = frame["day"].to_numpy(), frame["species"].to_numpy()

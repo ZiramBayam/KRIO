@@ -7,9 +7,14 @@ set -euo pipefail
 as_krio() { runuser -u krio -- "$@"; }
 cd /home/krio/KRIO
 
-as_krio git fetch --quiet origin
-as_krio git checkout --quiet "${1:-main}"
-as_krio git pull --quiet --ff-only
+# Update the checkout first, then restart this script so the rest of the
+# deploy always runs the version that was just pulled.
+if [ -z "${KRIO_DEPLOY_PULLED:-}" ]; then
+  as_krio git fetch --quiet origin
+  as_krio git checkout --quiet "${1:-main}"
+  as_krio git pull --quiet --ff-only
+  KRIO_DEPLOY_PULLED=1 exec "$0" "$@"
+fi
 as_krio .venv/bin/pip install --quiet -r requirements.txt
 as_krio bash -c 'set -a; . /etc/krio/krio.env; set +a; .venv/bin/python -m alembic -c services/ingest/alembic.ini upgrade head'
 as_krio bash -c 'cd apps/web && npm ci --silent && npm run build --silent'

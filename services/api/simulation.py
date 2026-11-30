@@ -48,10 +48,18 @@ EVENT_TEXT = {
 }
 
 
+# Marks telemetry sent by a dashboard simulation. While a device is being
+# simulated, ingest drops telemetry for it that lacks this header, so the
+# always-on emulator service does not mix its readings into the scenario.
+SOURCE_HEADER = "X-KRIO-Source"
+SOURCE_SIMULATION = "simulation"
+
+
 def ingest_sink() -> Sink:
     return HttpSink(
         os.getenv("KRIO_INGEST_URL", "http://127.0.0.1:8000/api/ingest"),
         os.environ["KRIO_DEVICE_SECRET"],
+        headers={SOURCE_HEADER: SOURCE_SIMULATION},
     )
 
 
@@ -123,6 +131,12 @@ def time_scale(device_id: str) -> float:
             if run.state == "running" and run.device_id == device_id:
                 return SPEED
     return 1.0
+
+
+def is_simulated(device_code: str) -> bool:
+    """Whether a dashboard simulation is driving the device with this code."""
+    with _lock:
+        return any(run.state == "running" and run.device_code == device_code for run in _runs.values())
 
 
 def any_running() -> bool:

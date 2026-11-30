@@ -13,12 +13,12 @@ HELD_DAYS = ((2, 5, 8, 10), (3, 6, 9, 11), (4, 7))
 SLOTS = 10
 
 
-def split_70_15_15(targets: np.ndarray, seed: int = 42) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Latih, validasi, uji berstrata kelas."""
+def split_70_15_15(strata: np.ndarray, seed: int = 42) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Latih, validasi, uji; tiap nilai `strata` dibagi dengan proporsi sama."""
     rng = np.random.default_rng(seed)
     parts: list[list[np.ndarray]] = [[], [], []]
-    for value in np.unique(targets):
-        rows = rng.permutation(np.flatnonzero(targets == value))
+    for value in np.unique(strata):
+        rows = rng.permutation(np.flatnonzero(strata == value))
         held = int(round(len(rows) * 0.15))
         for index, piece in enumerate((rows[2 * held :], rows[held : 2 * held], rows[:held])):
             parts[index].append(piece)

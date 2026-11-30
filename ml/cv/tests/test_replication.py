@@ -17,6 +17,12 @@ class ReplikasiTest(unittest.TestCase):
         self.assertEqual(np.bincount(y[test]).tolist(), [30, 15, 15])
         self.assertEqual(np.bincount(y[r.undersample(train, y)]).tolist(), [70, 70, 70])
 
+    def test_strata_spesies_dan_kelas_terjaga(self):
+        strata = np.array([f"{s}|{c}" for s in ("a", "b") for c in (0, 1) for _ in range(40)])
+        _, validation, test = r.split_70_15_15(strata)
+        for part in (validation, test):
+            self.assertEqual(sorted(np.unique(strata[part], return_counts=True)[1].tolist()), [6, 6, 6, 6])
+
     def test_pasangan_dua_sudut_dan_slot(self):
         frame = pd.DataFrame(
             {"day": 1, "session": 2, "species": "tuna", "source_path": [f"{i:03d}" for i in range(41)],

@@ -14,7 +14,8 @@ as_krio .venv/bin/pip install --quiet -r requirements.txt
 as_krio bash -c 'set -a; . /etc/krio/krio.env; set +a; .venv/bin/python -m alembic -c services/ingest/alembic.ini upgrade head'
 as_krio bash -c 'cd apps/web && npm ci --silent && npm run build --silent'
 mkdir -p /var/www/krio
-rsync -a --delete apps/web/out/ /var/www/krio/
+# Caddy runs as its own user, so the published files must be world-readable.
+rsync -a --delete --chmod=D755,F644 apps/web/out/ /var/www/krio/
 
 install -m 644 infra/vm/*.service infra/vm/*.timer /etc/systemd/system/
 systemctl daemon-reload

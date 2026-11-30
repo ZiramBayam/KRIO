@@ -53,6 +53,11 @@ JOBS: dict[str, Job] = {
     ),
     "mbbe": Job("11_mbbe.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)),
     "prepare-multisource": Job("12_prepare_multisource.ipynb", gpu=True),
+    "multisource": Job(
+        "13_multisource.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
         gpu=False,

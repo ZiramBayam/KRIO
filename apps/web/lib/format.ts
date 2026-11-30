@@ -64,3 +64,5 @@ export function shipmentStatus(s: Shipment): Status {
   return "offline";
 }
 export function shipmentStatusLabel(s: Shipment) { return SHIPMENT_STATUS_LABEL[s.status.toLowerCase()] ?? s.status; }
+
+export function isActiveShipment(s: Shipment) { return s.status === "active"; }

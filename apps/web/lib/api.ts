@@ -22,6 +22,11 @@ export type Shipment = {
   temp_min_c: number; temp_max_c: number;
 };
 export type Reading = { ts: string; temp_c: number; count: number };
+export type Product = {
+  id: string; name: string; temp_min_c: number; temp_max_c: number; shelf_life_ref_h: number;
+  ea_j_per_mol: number; t_ref_k: number;
+};
+export type RegisteredDevice = Device & { device_key: string };
 export type Forecast = {
   issued_at: string; horizon_min: 30 | 60; target_ts: string; predicted_c: number; model_version: string;
 };
@@ -84,6 +89,20 @@ export async function signIn(email: string, password: string) {
   try { localStorage.setItem(KEY, JSON.stringify(body.user)); } catch { /* storage unavailable */ }
 }
 
+/** Create a new company account (tenant and owner) and sign it in. */
+export async function register(company: string, email: string, password: string) {
+  const res = await fetch(`${BASE}/api/auth/register`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, credentials: CREDENTIALS,
+    body: JSON.stringify({ company, email, password }),
+  });
+  if (!res.ok) throw new ApiError(res.status, res.status === 409
+    ? "Email ini sudah terdaftar. Silakan masuk."
+    : res.status === 422 ? "Periksa email dan kata sandi (minimal 8 karakter)."
+    : "Server belum bisa dihubungi. Coba lagi sebentar lagi.");
+  const body = await res.json();
+  try { localStorage.setItem(KEY, JSON.stringify(body.user)); } catch { /* storage unavailable */ }
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
@@ -105,8 +124,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
       const body = await res.json();
       if (typeof body.detail === "string") detail = body.detail;
+      else if (Array.isArray(body.detail) && body.detail[0]?.msg) detail = String(body.detail[0].msg).replace(/^Value error, /, "");
     } catch { /* keep default */ }
     throw new ApiError(res.status, detail);
   }
+  if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }

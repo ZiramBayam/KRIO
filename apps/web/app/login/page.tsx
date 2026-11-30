@@ -4,9 +4,7 @@ import { useState, type FormEvent } from "react";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Icon } from "@/components/Icon";
 import { FlipCard } from "@/components/FlipCard";
-import { BackendPendingNotice } from "@/components/BackendPendingNotice";
-import { signIn } from "@/lib/api";
-import { mockRegister } from "@/lib/mockAuth";
+import { register, signIn } from "@/lib/api";
 
 interface SideProps {
   onSwitchSide: () => void;
@@ -21,7 +19,6 @@ export function RegisterSide({ onSwitchSide }: SideProps) {
   async function handleRegister(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const name = String(form.get("name") ?? "").trim();
     const email = String(form.get("email") ?? "").trim();
     const company = String(form.get("company") ?? "").trim();
     const password = String(form.get("password") ?? "");
@@ -37,11 +34,9 @@ export function RegisterSide({ onSwitchSide }: SideProps) {
 
     setBusy(true);
     try {
-      await mockRegister({ name, email, company, password });
-      setSuccess("Pendaftaran berhasil! Mengalihkan ke halaman masuk...");
-      setTimeout(() => {
-        onSwitchSide();
-      }, 1500);
+      await register(company, email, password);
+      setSuccess("Akun dibuat. Membuka dashboard...");
+      window.location.assign("/dashboard/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mendaftar.");
       setBusy(false);
@@ -72,14 +67,10 @@ export function RegisterSide({ onSwitchSide }: SideProps) {
           <ThemeToggle />
         </header>
         <div className="login-body">
-          <BackendPendingNotice issues={["#36"]} owner="scientivan" />
-          <p className="login-eyebrow" style={{ marginTop: 18 }}>Pendaftaran akun baru</p>
+          <p className="login-eyebrow">Pendaftaran akun baru</p>
           <h1 id="register-heading">Daftar ke KRIO</h1>
-          <p className="login-intro">Buat akun untuk memantau pengiriman rantai dingin Anda.</p>
+          <p className="login-intro">Buat akun perusahaan baru. Anda menjadi pemilik akun dan bisa menambahkan perangkat sendiri.</p>
           <form className="login-form" onSubmit={handleRegister} aria-busy={busy}>
-            <label className="field">Nama lengkap
-              <input className="input" name="name" type="text" autoComplete="name" required placeholder="Budi Santoso" />
-            </label>
             <label className="field">Email
               <input className="input" name="email" type="email" autoComplete="email" required placeholder="budi@perusahaan.com" />
             </label>

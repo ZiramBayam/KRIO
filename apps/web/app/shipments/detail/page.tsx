@@ -11,11 +11,9 @@ import { ShelfLifePanel } from "@/components/ShelfLifePanel";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ForecastFacts, ForecastLegend, useForecasts, withForecasts } from "@/components/ForecastPanel";
 import { TempChart } from "@/components/TempChart";
-import { BackendPendingNotice } from "@/components/BackendPendingNotice";
 import { HeroBanner } from "@/components/HeroBanner";
-import { api, type Alert, type Reading, type Shipment } from "@/lib/api";
-import { clock, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
-import { finishShipment, isActiveShipment, overlayShipments, useShipmentOverlay } from "@/lib/mockShipmentActions";
+import { api, session, type Alert, type Reading, type Shipment } from "@/lib/api";
+import { clock, isActiveShipment, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
@@ -23,18 +21,20 @@ const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "
 function Detail() {
   const id = useSearchParams().get("id") ?? "";
   const [range, setRange] = useState<keyof typeof RANGES>("1h");
-  const [local, setLocal] = useShipmentOverlay();
   const [failure, setFailure] = useState("");
-  const added = local.added.find(s => s.id === id);
-  const shipment = usePoll(() => id.startsWith("mock-")
-    ? added ? Promise.resolve(added) : Promise.reject(new Error("Pengiriman sementara sudah tidak tersedia."))
-    : id ? api<Shipment>(`/shipments/${encodeURIComponent(id)}`) : Promise.reject(new Error("ID pengiriman belum diisi.")), 10000, [id]);
-  const source = added ?? (shipment.data?.id === id ? shipment.data : null);
-  const s = source ? overlayShipments([source], { ...local, added: [] })[0] : null;
-  function finish(status: "completed" | "aborted") {
+  const [busy, setBusy] = useState(false);
+  const shipment = usePoll(() => id ? api<Shipment>(`/shipments/${encodeURIComponent(id)}`)
+    : Promise.reject(new Error("ID pengiriman belum diisi.")), 10000, [id]);
+  const s = shipment.data?.id === id ? shipment.data : null;
+  const canEdit = session()?.user.role !== "viewer";
+  async function finish(status: "complete" | "abort") {
     if (!s) return;
-    try { setLocal(previous => finishShipment(previous, s, status)); setFailure(""); }
-    catch (error) { setFailure(error instanceof Error ? error.message : "Perubahan belum dapat diterapkan."); }
+    const verb = status === "complete" ? "Selesaikan" : "Batalkan";
+    if (!window.confirm(`${verb} pengiriman ${s.product_name}? Perangkat akan bebas untuk pengiriman berikutnya.`)) return;
+    setBusy(true); setFailure("");
+    try { await api<Shipment>(`/shipments/${s.id}/${status}`, { method: "PATCH" }); shipment.refresh(); }
+    catch (error) { setFailure(error instanceof Error ? error.message : "Perubahan belum dapat disimpan."); }
+    finally { setBusy(false); }
   }
   const readings = usePoll(() => {
     if (!s || s.id !== id) return Promise.resolve<Reading[]>([]);
@@ -60,16 +60,15 @@ function Detail() {
       <h1>{s ? s.product_name : "Detail pengiriman"}</h1>
       {s && <><p className="sub">{s.device_label}</p><RouteLine origin={s.origin} destination={s.destination} className="shipment-route" /></>}
     </div>{s && <StatusBadge status={shipmentStatus(s)} />}</div>
-    {shipment.error && !added && <div className="note note-error" role="alert"><div><b>Pengiriman tidak dapat dimuat</b>Periksa ID pengiriman atau coba lagi setelah koneksi tersedia.</div></div>}
+    {shipment.error && <div className="note note-error" role="alert"><div><b>Pengiriman tidak dapat dimuat</b>Periksa ID pengiriman atau coba lagi setelah koneksi tersedia.</div></div>}
     {!s && !shipment.error && <div className="skeleton" aria-label="Memuat detail pengiriman" />}
     {s && <>
-      {(local.changes[s.id] || added) && <p className="note note-info" role="status"><span className="chip">Belum tersimpan ke server</span> Perubahan sementara; muat ulang menghapusnya.</p>}
-      {isActiveShipment(s) && <div className="card"><div className="card-body">
+      {canEdit && isActiveShipment(s) && <div className="card"><div className="card-body">
         <h2>Tindakan pengiriman</h2>
-        <BackendPendingNotice issues={["#41"]} owner="scientivan" />
+        <p className="muted">Selesaikan saat barang sudah diterima, atau batalkan bila pengiriman tidak jadi berangkat.</p>
         <div className="admin-actions">
-          <button className="btn btn-primary" onClick={() => finish("completed")}>Selesaikan</button>
-          <button className="btn btn-ghost" onClick={() => finish("aborted")}>Batalkan</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => finish("complete")}>Selesaikan</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => finish("abort")}>Batalkan</button>
         </div>
       </div></div>}
       {failure && <p className="note note-error" role="alert">{failure}</p>}

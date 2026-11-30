@@ -2,8 +2,8 @@
 
 Demo KRIO berjalan pada satu VPS pribadi milik anggota tim, dengan persetujuan
 asisten praktikum. Dokumen ini mencatat rencana awal, alasan perubahannya,
-susunan komponen di VPS, dan jalur kembali ke layanan cloud terkelola. Cara
-mengoperasikan VPS ada di [runbook](runbook.md).
+susunan komponen di VPS, dan arah pengembangan KRIO. Cara mengoperasikan VPS
+ada di [runbook](runbook.md).
 
 ## Rencana awal
 
@@ -28,7 +28,9 @@ lab.
 ## Keputusan
 
 Seluruh komponen demo di-host pada VPS pribadi milik Dien. Asisten praktikum
-menyetujui penggunaan VPS ini pada 30 November 2026.
+menyetujui penggunaan VPS ini pada 30 November 2026. Tim menetapkan VPS
+sebagai target pengembangan KRIO. Azure tercatat sebagai bagian dari
+riwayat perencanaan.
 
 VPS ini tetap merupakan layanan cloud dengan model IaaS. Penyedia VPS mengelola
 perangkat keras dan jaringan fisik, sedangkan tim mengelola sistem operasi,
@@ -95,37 +97,23 @@ perangkat, jauh di bawah 1 MB per hari. Backup menyimpan tujuh salinan terakhir.
 3. Akses SSH ke VPS juga memberi akses ke aplikasi lain milik pemilik VPS,
    sehingga deploy dilakukan oleh pemilik VPS.
 4. Kode tidak bergantung pada penyedia VPS. Skrip di `infra/vm/` dapat dijalankan
-   pada VM Ubuntu mana pun, termasuk VM Azure.
-
-## Jalur kembali ke Azure
-
-Jika subscription Azure tersedia, langkah migrasinya berurutan sebagai berikut.
-
-1. Jalankan `infra/vm/bootstrap.sh` pada VM Azure untuk memindahkan seluruh demo
-   tanpa mengubah kode.
-2. Ganti PostgreSQL lokal dengan Azure Database for PostgreSQL, cukup dengan
-   mengubah `DATABASE_URL`, lalu pulihkan dari backup `pg_dump`.
-3. Pindahkan backup dan berkas ke Blob Storage.
-4. Tambahkan Azure IoT Hub sebagai titik masuk telemetri. Kontrak payload
-   `krio.telemetry.v1` tetap sama, sehingga hanya lapisan penerimanya yang
-   berubah.
+   pada VM Ubuntu yang memenuhi prasyarat di runbook.
 
 ## Rancangan saat produk siap digunakan
 
 Gunakan kontrak telemetri dan API yang sudah ada sebagai dasar. Pisahkan
 komponen ketika volume data, kebutuhan berbagi berkas, kebutuhan pemulihan,
-atau jumlah layanan membuat pemisahan bermanfaat. Rancangan ini mengikuti
-[arah arsitektur PRD](../PRD_KRIO_v1.2.md#7-arsitektur-sistem) dan merupakan
-target pengembangan.
+atau jumlah layanan membuat pemisahan bermanfaat. Rancangan ini menerapkan
+kebutuhan produk dari [PRD](../PRD_KRIO_v1.2.md) pada arsitektur VPS.
 
 | Komponen | Rancangan produksi | Pertimbangan |
 |---|---|---|
-| Perangkat dan ingest | Sensor seluler mengirim ke layanan ingest tepercaya. Sensor LoRaWAN di cold storage mengirim lewat gateway dan Network Server yang menerjemahkan payload sebelum meneruskannya. Azure IoT Hub bisa dipakai sebagai titik masuk jika disetujui. | Sensor berada di lokasi fisik pengiriman. Setiap perangkat punya identitas sendiri dan ingest tetap memvalidasi kontrak `krio.telemetry.v1`. |
-| API dan dashboard | Dashboard mengakses API melalui HTTPS. API menangani autentikasi, pembatasan akses tenant, dan akses ke data. Hosting terkelola seperti App Service menjadi opsi saat diperlukan. | Akses browser dan pengiriman telemetri punya kebutuhan autentikasi berbeda. |
-| Basis data | PostgreSQL menyimpan telemetri, perangkat, produk, pengiriman, alert, dan metadata berkas. Pertimbangkan PostgreSQL terkelola saat backup dan pemulihan perlu dikelola terpisah dari host aplikasi. | API dan proses terjadwal bisa berbagi data melalui koneksi privat jika tersedia, dengan autentikasi dan TLS sesuai deployment. |
+| Perangkat dan ingest | Sensor seluler mengirim ke `POST /api/ingest`. Sensor LoRaWAN di cold storage mengirim lewat gateway dan Network Server yang menerjemahkan payload sebelum meneruskannya ke ingest. | Sensor berada di lokasi fisik pengiriman. Setiap perangkat punya identitas sendiri dan ingest tetap memvalidasi kontrak `krio.telemetry.v1`. |
+| API dan dashboard | Caddy menyajikan dashboard dan meneruskan permintaan API melalui HTTPS. API menangani autentikasi, pembatasan akses tenant, dan akses ke data. | Akses browser dan pengiriman telemetri punya kebutuhan autentikasi berbeda. |
+| Basis data | PostgreSQL di VPS menyimpan telemetri, perangkat, produk, pengiriman, alert, dan metadata berkas. | API dan proses terjadwal menggunakan koneksi lokal dengan autentikasi PostgreSQL. |
 | Pekerjaan terjadwal | Jalankan pemindaian alert, forecast, dan perhitungan umur simpan lewat proses terjadwal. Pisahkan proses dari API saat beban atau kebutuhan penjadwalannya meningkat. | Pemrosesan telemetri dan respons ke pengguna dapat berkembang dengan laju berbeda. |
-| Berkas | Simpan PDF, foto ikan, dan artefak model di disk persisten selama satu host melayani semuanya. Gunakan object storage seperti Azure Blob Storage saat beberapa layanan perlu membaca berkas yang sama, volume tumbuh, atau berkas perlu tetap tersedia saat VM diganti. | PostgreSQL menyimpan metadata dan referensi berkas. Object storage mengelola akses dan penyimpanan berkas secara terpisah dari host aplikasi. |
-| Notifikasi | Tampilkan alert di dashboard. Tambahkan layanan email seperti Azure Communication Services jika notifikasi keluar aplikasi dibutuhkan dan disetujui. | Pengiriman email mengikuti kebutuhan operasional dan izin penggunaan layanan. |
+| Berkas | Simpan PDF laporan dan foto ikan di disk persisten VPS. Artefak model forecast dibaca dari repositori. | PostgreSQL menyimpan metadata dan referensi berkas. API memeriksa akses tenant saat menyajikan laporan. Pekerjaan PDF dilacak di [#68](https://github.com/ZiramBayam/KRIO/issues/68). |
+| Notifikasi | Tampilkan alert di dashboard. Kirim email peringatan `warning` dan `critical` melalui SMTP dari VPS. | Email ditujukan ke owner dan admin dalam tenant perangkat. Pekerjaan SMTP dilacak di [#63](https://github.com/ZiramBayam/KRIO/issues/63). |
 
 ```text
 Sensor seluler ──────────────────────────────┐

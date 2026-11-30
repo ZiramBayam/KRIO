@@ -1,9 +1,12 @@
 "use client";
 
-// Same origin in production (nginx proxies /api). For `next dev`, set
+// Same origin in production (Caddy proxies /api). For `next dev`, set
 // NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 so the browser calls the local API.
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
-const KEY = "krio.session";
+// The session token lives in an HttpOnly cookie set by the API. Only the
+// non-secret user profile is kept here, for the role and the header.
+const KEY = "krio.user";
+const CREDENTIALS: RequestCredentials = BASE ? "include" : "same-origin";
 
 export type Role = "owner" | "admin" | "viewer";
 export type User = { id: string; tenant_id: string; email: string; role: Role };
@@ -38,7 +41,7 @@ export type Simulation = {
   error: string | null; events: SimEvent[];
 };
 
-type Session = { token: string; user: User };
+type Session = { user: User };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -46,44 +49,52 @@ export class ApiError extends Error {
 
 export function session(): Session | null {
   if (typeof window === "undefined") return null;
-  const raw = sessionStorage.getItem(KEY);
-  return raw ? (JSON.parse(raw) as Session) : null;
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? { user: JSON.parse(raw) as User } : null;
+  } catch {
+    return null;
+  }
 }
 
-export function signOut() {
-  sessionStorage.removeItem(KEY);
+function forget() {
+  try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ }
+}
+
+export async function signOut() {
+  forget();
+  try {
+    await fetch(`${BASE}/api/auth/logout`, { method: "POST", credentials: CREDENTIALS });
+  } catch { /* the cookie expires on its own */ }
   window.location.assign("/login/");
 }
 
 export async function signIn(email: string, password: string) {
   const res = await fetch(`${BASE}/api/auth/login`, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json" }, credentials: CREDENTIALS,
     body: JSON.stringify({ email, password }),
   });
   if (!res.ok) throw new ApiError(res.status, res.status === 401
     ? "Email atau kata sandi tidak cocok."
     : "Server belum bisa dihubungi. Coba lagi sebentar lagi.");
   const body = await res.json();
-  sessionStorage.setItem(KEY, JSON.stringify({ token: body.access_token, user: body.user }));
+  try { localStorage.setItem(KEY, JSON.stringify(body.user)); } catch { /* storage unavailable */ }
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const current = session();
   let res: Response;
   try {
     res = await fetch(`${BASE}/api${path}`, {
       ...init,
-      headers: {
-        "Content-Type": "application/json",
-        ...(current ? { Authorization: `Bearer ${current.token}` } : {}),
-        ...init.headers,
-      },
+      credentials: CREDENTIALS,
+      headers: { "Content-Type": "application/json", ...init.headers },
     });
   } catch {
     throw new ApiError(0, "Koneksi ke server terputus.");
   }
   if (res.status === 401) {
-    signOut();
+    forget();
+    window.location.assign("/login/");
     throw new ApiError(401, "Sesi berakhir. Silakan masuk lagi.");
   }
   if (!res.ok) {

@@ -43,6 +43,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/logout:
+    post:
+      summary: Logout
+      operationId: logout_api_auth_logout_post
+      responses:
+        '204':
+          description: Successful Response
   /api/auth/me:
     get:
       summary: Me
@@ -56,6 +63,7 @@ paths:
                 $ref: '#/components/schemas/User'
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
   /api/devices:
     get:
       summary: Devices
@@ -72,12 +80,14 @@ paths:
                 title: Response Devices Api Devices Get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
   /api/devices/{device_id}:
     get:
       summary: Device
       operationId: device_api_devices__device_id__get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: device_id
         in: path
@@ -105,6 +115,7 @@ paths:
       operationId: readings_api_readings_get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: device_id
         in: query
@@ -165,6 +176,7 @@ paths:
       operationId: alerts_api_alerts_get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: status
         in: query
@@ -199,6 +211,7 @@ paths:
       operationId: acknowledge_api_alerts__alert_id__ack_post
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: alert_id
         in: path
@@ -236,12 +249,14 @@ paths:
                 title: Response Shipments Api Shipments Get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
   /api/shipments/{shipment_id}:
     get:
       summary: Shipment
       operationId: shipment_api_shipments__shipment_id__get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: shipment_id
         in: path
@@ -269,6 +284,7 @@ paths:
       operationId: shelf_life_api_shipments__shipment_id__shelf_life_get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: shipment_id
         in: path
@@ -333,6 +349,7 @@ paths:
                 title: Response Current Api Simulation Get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
     post:
       summary: Start
       operationId: start_api_simulation_post
@@ -359,6 +376,7 @@ paths:
                 $ref: '#/components/schemas/HTTPValidationError'
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
   /api/simulation/stop:
     post:
       summary: Stop
@@ -372,6 +390,7 @@ paths:
                 $ref: '#/components/schemas/Simulation'
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
 components:
   schemas:
     Alert:
@@ -961,6 +980,10 @@ components:
     HTTPBearer:
       type: http
       scheme: bearer
+    APIKeyCookie:
+      type: apiKey
+      in: cookie
+      name: krio_session
     APIKeyHeader:
       type: apiKey
       in: header

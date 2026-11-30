@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-// Static export: nginx on the demo VM serves `out/` and proxies /api to FastAPI,
+// Static export: Caddy on the demo VPS serves `out/` and proxies /api to FastAPI,
 // so the dashboard and API share one origin and no Node server runs in production.
 const nextConfig: NextConfig = {
   output: "export",

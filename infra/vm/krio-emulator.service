@@ -1,0 +1,17 @@
+[Unit]
+Description=KRIO device emulator (three demo devices, real-time telemetry)
+After=krio-api.service
+Wants=krio-api.service
+
+[Service]
+User=krio
+WorkingDirectory=/home/krio/KRIO
+EnvironmentFile=/etc/krio/krio.env
+# One simulated day per run; systemd starts a new run when it ends or when
+# ingest is briefly unavailable (for example during a deploy).
+ExecStart=/home/krio/KRIO/.venv/bin/python -m services.emulator --sink http --endpoint http://127.0.0.1:8000/api/ingest --speed 1 --duration 1d --mode normal
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

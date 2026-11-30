@@ -189,7 +189,8 @@ export function LoginSide({ onSwitchSide }: SideProps) {
 }
 
 export default function LoginPage() {
-  const [side, setSide] = useState<"register" | "login">("register");
+  // Demo accounts already exist and registration is still a mock, so start on sign-in.
+  const [side, setSide] = useState<"register" | "login">("login");
 
   return (
     <main className="login-flip-wrapper">

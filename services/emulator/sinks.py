@@ -90,7 +90,7 @@ class PostgresSink:
 class HttpSink:
     """Send telemetry through the demo ingestion API."""
 
-    def __init__(self, endpoint: str, secret: str) -> None:
+    def __init__(self, endpoint: str, secret: str, headers: dict[str, str] | None = None) -> None:
         url = urlsplit(endpoint)
         if url.scheme != "https" and not (
             url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1")
@@ -98,6 +98,7 @@ class HttpSink:
             raise ValueError("endpoint must use HTTPS or loopback HTTP")
         self.endpoint = endpoint
         self.secret = secret
+        self.headers = headers or {}
 
     def send(self, payload: dict) -> None:
         request = Request(
@@ -106,6 +107,7 @@ class HttpSink:
             headers={
                 "Content-Type": "application/json",
                 "X-Device-Key": device_key(self.secret, payload["device_id"]),
+                **self.headers,
             },
             method="POST",
         )

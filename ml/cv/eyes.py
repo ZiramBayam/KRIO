@@ -40,6 +40,18 @@ def select_eye(detections: list[Detection], width: int, height: int) -> Detectio
     return max((d for d in detections if plausible(d)), key=lambda d: d.score, default=None)
 
 
+def select_fish(detections: list[Detection], width: int, height: int) -> Detection | None:
+    """Skor tertinggi di antara kotak yang cukup besar untuk seluruh badan ikan."""
+    area = width * height
+
+    def plausible(item: Detection) -> bool:
+        left, top, right, bottom = item.box
+        share = max(right - left, 0) * max(bottom - top, 0) / area
+        return item.score >= MIN_SCORE and 0.05 <= share <= 0.85
+
+    return max((d for d in detections if plausible(d)), key=lambda d: d.score, default=None)
+
+
 def crop_box(
     box: tuple[float, float, float, float], width: int, height: int, factor: float = CROP_FACTOR
 ) -> tuple[int, int, int, int]:
@@ -63,9 +75,9 @@ class EyeDetector:
         self.processor = Owlv2Processor.from_pretrained(name)
         self.model = Owlv2ForObjectDetection.from_pretrained(name).to(self.device).eval()
 
-    def detect(self, image) -> list[Detection]:
+    def detect(self, image, queries: tuple[str, ...] = QUERIES) -> list[Detection]:
         """`image` PIL RGB. OWLv2 melapisi gambar menjadi persegi sebelum diskalakan."""
-        inputs = self.processor(text=[list(QUERIES)], images=image, return_tensors="pt").to(self.device)
+        inputs = self.processor(text=[list(queries)], images=image, return_tensors="pt").to(self.device)
         with self.torch.inference_mode():
             outputs = self.model(**inputs)
         side = max(image.size)

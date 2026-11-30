@@ -10,6 +10,7 @@ import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Iterable
 
 API = "https://data.mendeley.com/public-api/datasets"
@@ -27,6 +28,7 @@ class DatasetSource:
 
 FISH_EYES = DatasetSource("fish_eyes", "xzyx7pbr3w", 1, "10.17632/xzyx7pbr3w.1")
 DAFIF = DatasetSource("dafif", "vx4ptwk3pb", 1, "10.17632/vx4ptwk3pb.1")
+MFED = DatasetSource("mfed", "67nmx3mhwh", 2, "10.17632/67nmx3mhwh.2")
 
 
 @dataclass(frozen=True)
@@ -67,12 +69,13 @@ def folder_paths(folders: Iterable[dict]) -> dict[str, str]:
 def list_files(source: DatasetSource) -> list[RemoteFile]:
     base = f"{API}/{source.mendeley_id}"
     paths = folder_paths(json.loads(fetch(f"{base}/folders/{source.version}")))
+    paths["root"] = ""
 
     def in_folder(folder_id: str) -> list[RemoteFile]:
         raw = json.loads(fetch(f"{base}/files?folder_id={folder_id}&version={source.version}"))
         return [
             RemoteFile(
-                path=f"{paths[folder_id]}/{item['filename']}",
+                path=f"{paths[folder_id]}/{item['filename']}".lstrip("/"),
                 url=item["content_details"]["download_url"],
                 size=item["content_details"]["size"],
                 sha256=item["content_details"]["sha256_hash"],
@@ -94,6 +97,19 @@ def download(file: RemoteFile, attempts: int = 4) -> bytes:
         if attempt < attempts:
             time.sleep(2**attempt)
     raise ValueError(f"checksum tidak cocok setelah {attempts} percobaan: {file.path}")
+
+
+def download_to(file: RemoteFile, destination: Path, chunk: int = 1 << 22) -> Path:
+    """Unduh berkas besar langsung ke disk dan verifikasi SHA-256."""
+    digest = hashlib.sha256()
+    request = urllib.request.Request(file.url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=600) as response, destination.open("wb") as handle:
+        while block := response.read(chunk):
+            digest.update(block)
+            handle.write(block)
+    if digest.hexdigest() != file.sha256:
+        raise ValueError(f"checksum tidak cocok: {file.path}")
+    return destination
 
 
 def process_all(files: list[RemoteFile], handle: Callable[[RemoteFile, bytes], dict], workers: int = 8) -> list[dict]:

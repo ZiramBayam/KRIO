@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { RouteLine } from "@/components/RouteLine";
+import { ShelfLifePanel } from "@/components/ShelfLifePanel";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
 import { BackendPendingNotice } from "@/components/BackendPendingNotice";
-import { mockShelfLife } from "@/lib/mockShelfLife";
 import { HeroBanner } from "@/components/HeroBanner";
 import { api, type Alert, type Reading, type Shipment } from "@/lib/api";
-import { alertStatus, clock, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
+import { clock, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
 import { finishShipment, isActiveShipment, overlayShipments, useShipmentOverlay } from "@/lib/mockShipmentActions";
 import { usePoll } from "@/lib/usePoll";
 
@@ -84,21 +85,14 @@ function Detail() {
           {points.length > 0 && <TempChart points={points} min={s.temp_min_c} max={s.temp_max_c} xLabel="jam" formatX={(x) => range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x))} />}
         </div>
       </div>
-      <div className="card"><div className="card-head"><h2>Sisa umur simpan</h2><span className="chip">Contoh sementara</span></div>
-        <div className="card-body">
-          <div className="fact-value num">{mockShelfLife(s)}%</div>
-          <div className="progress" role="progressbar" aria-label="Contoh sisa umur simpan, bukan data nyata" aria-valuemin={0} aria-valuemax={100} aria-valuenow={mockShelfLife(s)}><span style={{ width: `${mockShelfLife(s)}%` }} /></div>
-          <p className="muted">Ilustrasi berdasarkan durasi referensi arbitrer 72 jam. Bukan estimasi kelayakan atau keamanan produk.</p>
-          <BackendPendingNotice issues={["#66"]} owner="AnthonyS051105" />
-        </div>
-      </div>
+      <ShelfLifePanel shipment={s} />
       <div className="card"><div className="card-head"><h2>Linimasa pengiriman</h2></div>
         <div className="panel" style={{ background: "var(--color-surface)", padding: 0 }}>
           {alerts.error && <div className="note note-error" role="alert">{alerts.error}</div>}
           {!alerts.data && !alerts.error && <div className="skeleton" />}
           {alerts.data && !alerts.error && mine.length === 0 && <div className="note">Belum ada peringatan terkait pengiriman ini.</div>}
           <div className="rows">{mine.map((a) => <div className="row" key={a.id}>
-            <StatusBadge status={alertStatus(a)} />
+            <AlertBadge alert={a} />
             <div><div className="row-title">{KIND_LABEL[a.kind] ?? a.kind}</div><div className="row-sub">{a.message}</div></div>
             <div className="muted">{stamp(a.raised_at)}</div><div className="muted">{a.resolved_at ? "Selesai" : "Aktif"}</div>
           </div>)}</div>

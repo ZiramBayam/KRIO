@@ -113,7 +113,7 @@ Aturan main: **jika model tidak mengalahkan baseline sederhana, PRD ini mengharu
 - Prediksi suhu horizon 30 dan 60 menit
 - Deteksi anomali berbasis residual (bedakan pintu dibuka vs kegagalan pendingin)
 - Estimasi sisa umur simpan berbasis Arrhenius/TTI untuk ikan segar
-- Deteksi kualitas visual ikan dari foto (mata, insang, tekstur) via kamera ponsel, sebelum dan sesudah pengiriman
+- Deteksi kualitas visual ikan dari foto mata via kamera ponsel, sebelum dan sesudah pengiriman
 - Notifikasi dashboard dan email
 - Laporan compliance PDF dengan Mean Kinetic Temperature
 - Manajemen perangkat, produk, dan pengiriman
@@ -230,11 +230,11 @@ Aturan main: **jika model tidak mengalahkan baseline sederhana, PRD ini mengharu
 - Foto `before` diunggah lewat kamera ponsel pada dashboard web oleh pelaku bisnis atau admin gudang, saat pengiriman dimulai
 - Foto `after` diunggah lewat **link sekali pakai** yang dikirim ke ponsel sopir/kurir (Persona 2, Pak Joko) via pesan singkat saat serah-terima di titik tujuan — tanpa login, tanpa akses dashboard, hanya kamera dan tombol unggah untuk pengiriman terkait
 - Link sekali pakai terikat pada satu `shipment_id`, kedaluwarsa otomatis setelah dipakai satu kali atau setelah jangka waktu tertentu (mis. 24 jam), mana yang lebih dulu
-- Sistem mengklasifikasikan kesegaran dari foto mata, insang, atau tekstur daging ke tiga kelas: **Sangat Segar**, **Segar**, **Tidak Segar**, disertai skor keyakinan
+- Sistem mengklasifikasikan kesegaran dari foto close-up **mata** ikan ke tiga kelas: **Sangat Segar**, **Segar**, **Tidak Segar**, disertai skor keyakinan. Insang dan tekstur daging ditunda karena data close-up untuk keduanya tidak tersedia (§12.5)
 - Hasil klasifikasi `before` dan `after` ditampilkan berdampingan pada linimasa pengiriman sebagai validasi silang terhadap estimasi umur simpan berbasis suhu (F3)
 - Jika klasifikasi visual dan estimasi berbasis suhu berbeda signifikan (mis. visual "Tidak Segar" padahal suhu terjaga), dashboard menampilkan catatan diskrepansi — bukan menimpa salah satu angka
 - Foto dan hasil klasifikasi tersimpan permanen di Blob Storage sebagai bagian dari laporan compliance (F5)
-- Antarmuka menyatakan terbuka bahwa model dilatih pada dataset publik spesies ikan yang berbeda dari kondisi lokal, sehingga hasil adalah indikasi, bukan kepastian mutlak (lihat §12.5 dan R11)
+- Antarmuka menyatakan terbuka bahwa hasil adalah perkiraan visual berbasis hari penyimpanan, belum divalidasi dengan uji organoleptik maupun foto pengguna KRIO, sehingga merupakan indikasi, bukan kepastian (lihat §12.5 dan R11)
 
 > **Kenapa lewat kamera ponsel, bukan kamera pada perangkat sensor.** Tim tidak memiliki hardware (§1, §8.6) dan firmware ESP32 dinyatakan di luar scope. Modul kamera pada boks pendingin juga menambah beban payload dan daya yang tidak sepadan untuk sekadar dua pemotretan per pengiriman. Menaruh fitur ini di lapisan aplikasi web — difoto oleh pelaku bisnis atau admin gudang memakai ponsel yang mereka sudah punya (§3, Persona 1 dan 3) — konsisten dengan batasan hardware yang sama yang mendorong keputusan Device Emulator (§8.6).
 
@@ -769,39 +769,40 @@ Karena itu pembagian tanggung jawab dibuat tegas:
 |---|---|
 | Pelatihan dan evaluasi model prediksi | Dataset A (strawberry cold chain) |
 | Kalibrasi dan evaluasi detektor anomali | Dataset B (NAB, berlabel) |
-| Pelatihan dan evaluasi model computer vision | Dataset C dan D (§12.5) |
+| Pelatihan dan evaluasi model computer vision | Dataset C (§12.5) |
+| Ujian luar model computer vision | Dataset D (§12.5) |
 | Demo dashboard langsung, uji beban, uji integrasi | Device Emulator |
 
 ---
 
 ### 12.5 Model Computer Vision Kesegaran Ikan
 
-**Sumber data.** Dua dataset publik dipakai untuk tujuan yang berbeda, mengikuti pola pemisahan yang sama dengan §12.1.
+**Sumber data.** Dua dataset publik dipakai untuk tujuan yang berbeda, mengikuti pola pemisahan yang sama dengan §12.1. Satu model mengklasifikasikan potongan **mata** ikan; Dataset C dipakai melatih dan menguji, Dataset D menjadi ujian luar.
 
-**Dataset C — kesegaran mata ikan**
+**Dataset C — kesegaran mata ikan (latih, validasi, uji)**
 
-*The Freshness of the Fish Eyes Dataset* (Prasetyo, Adityo, Suciati, & Fatichah, 2022; Mendeley Data, doi:10.17632/xzyx7pbr3w.1). Berisi citra mata dari 8 spesies ikan, berlabel 3 kelas kesegaran berbasis rentang hari penyimpanan (Sangat Segar: 1–2 hari, Segar: 3–4 hari, Tidak Segar: 5–6 hari).
+*The Freshness of the Fish Eyes Dataset* (Prasetyo, Adityo, Suciati, & Fatichah, 2022; Mendeley Data, doi:10.17632/xzyx7pbr3w.1, CC BY 4.0). Citra close-up mata dari 8 spesies ikan, berlabel 3 kelas menurut rentang hari penyimpanan (Sangat Segar: 1–2 hari, Segar: 3–4 hari, Tidak Segar: 5–6 hari). Berkas yang tersedia berjumlah 4.390 (halaman dataset menyebut 4.392). Halaman dataset tidak menyebut uji organoleptik maupun lokasi asal ikan.
 
-**Dataset D — kesegaran multi-indikator**
+**Dataset D — foto ikan utuh (ujian luar)**
 
-*DaFiF: A Complete Dataset for Fish's Freshness Problems* (Prasetyo, Suciati, Sutramiani, Adiananda, & Dewi, 2024; Data in Brief, doi:10.1016/j.dib.2024.111016). Mencakup citra mata, insang, dan tekstur pada spesies kembung, nila, dan tuna, dengan label kesegaran yang diverifikasi lewat uji organoleptik mengikuti standar **SNI 2729:2013**.
+*DaFiF: A Complete Dataset for Fish's Freshness Problems* (Prasetyo, Suciati, Sutramiani, Adiananda, & Dewi, 2024; Data in Brief, doi:10.1016/j.dib.2024.111016, CC BY 4.0). 2.536 foto seluruh badan ikan kembung, tilapia, dan tuna selama 11 hari penyimpanan es, 10 ekor per spesies. Uji organoleptik SNI 2729:2013 pada dataset ini dilakukan terhadap **ikan lain**, bukan ikan yang difoto. Karena itu area mata dipotong otomatis dari foto, dan labelnya hanya **perkiraan dari hari penyimpanan** mengikuti Dataset C (hari 1–2, 3–4, 5 ke atas).
 
-> **Mengapa data dari spesies lain sah dipakai untuk MVP.** Sama seperti argumen Dataset A pada §12.1: pola degradasi visual (kejernihan mata, warna insang, kekusaman kulit) bersifat umum lintas spesies ikan bersirip, meski laju kemunculannya berbeda per spesies. Dataset D secara khusus sudah mencakup spesies yang lazim didistribusikan di Indonesia (kembung, nila), yang memperkecil kesenjangan domain dibanding jika hanya memakai Dataset C.
+> **Mengapa data dari spesies lain sah dipakai untuk MVP.** Sama seperti argumen Dataset A pada §12.1: pola degradasi visual mata bersifat umum lintas spesies ikan bersirip, meski laju kemunculannya berbeda per spesies. Dataset C memuat beberapa spesies yang juga ada di Indonesia (antara lain nila, bandeng, dan sejenis kembung), tetapi asal sampelnya tidak diketahui. Kinerja pada sumber foto lain diukur lewat Dataset D.
 
-**Pembagian data.** Per gambar sumber (bukan augmentasi turunannya) dipisah ke latih/validasi/uji agar gambar dari objek yang sama tidak bocor lintas partisi.
+**Pembagian data.** Dataset C dibagi menurut periode pemotretan agar validasi dan uji berasal dari sesi yang tidak dilihat saat melatih: uji memakai periode 30 September–5 Oktober 2019, validasi memakai *Rastrelliger faughni* dan *Upeneus moluccensis* periode 14–19 Oktober, sisanya untuk latih. Dataset D tidak dipakai melatih.
 
 **Model.** Transfer learning pada backbone ringan (MobileNetV2 atau EfficientNet-B0) yang telah dilatih di ImageNet, di-*fine-tune* untuk klasifikasi 3 kelas. Backbone ringan dipilih agar inferensi tetap murah dijalankan sebagai Azure Function pada tier gratis (§8.5), konsisten dengan pilihan LightGBM di §12.2 yang juga mengutamakan model hemat sumber daya di atas dataset kecil.
 
 **Baseline pembanding — wajib dilaporkan**
 
 1. *Mayoritas kelas* — selalu memprediksi kelas paling umum di data latih.
-2. *Klasifikasi warna sederhana* (mis. ambang HSV pada area insang) — pembanding non-deep-learning.
+2. *Klasifikasi warna sederhana* (fitur HSV pada potongan mata) — pembanding non-deep-learning.
 
 Model hanya dipakai bila mengalahkan keduanya pada set uji, mengikuti aturan yang sama dengan §12.2.
 
-**Evaluasi.** Akurasi dan F1-score per kelas, dilaporkan terpisah untuk tiap dataset sumber (C dan D) sebelum digabung, agar terlihat jelas jika salah satu dataset mendominasi kinerja.
+**Evaluasi.** Macro-F1 (utama), akurasi, dan F1-score per kelas, dilaporkan terpisah untuk uji Dataset C dan ujian luar Dataset D. Skor keyakinan dikalibrasi pada set validasi. Memasukkan Dataset D ke data latih adalah pekerjaan lanjutan.
 
-**Batasan yang harus dinyatakan di antarmuka dan laporan.** Dataset C dan D tidak memuat spesies lokal yang persis sama dengan yang dipakai pelaku bisnis pengguna KRIO. Fine-tuning dengan foto lokal masuk daftar pekerjaan lanjutan (§16, R11), sama seperti kalibrasi parameter Arrhenius pada R7.
+**Batasan yang harus dinyatakan di antarmuka dan laporan.** Hasil model adalah perkiraan kesegaran menurut hari penyimpanan, bukan penilaian mutu setara SNI 2729. Asal sampel Dataset C tidak diketahui, dan belum ada pengujian pada ikan maupun foto ponsel pengguna KRIO. Fine-tuning dengan foto lokal masuk daftar pekerjaan lanjutan (§16, R11), sama seperti kalibrasi parameter Arrhenius pada R7.
 
 ---
 
@@ -1041,7 +1042,7 @@ Kompetitor sebenarnya bagi sebagian besar calon pengguna bukanlah produk, melain
 | **R8** | Kuota IoT Hub F1 terlampaui | Ingest berhenti | Anggaran kuota dihitung eksplisit (§8.5); demo dibatasi 3 armada; pemantauan pemakaian kuota |
 | **R9** | Kredit Azure student habis | Sistem mati sebelum sidang | Seluruh sistem dirancang muat di tier gratis; infrastruktur didefinisikan sebagai kode di `infra/` agar dapat dibangun ulang cepat; sumber daya dimatikan di luar sesi demo |
 | **R10** | Emulator secara tak sengaja dipakai sebagai data latih | Hasil AI menjadi sirkular dan tidak bermakna | Aturan pemisahan tegas (§12.4); direktori data latih dan keluaran emulator dipisah; dinyatakan terbuka di laporan akhir |
-| **R11** | Dataset C dan D memuat spesies ikan berbeda dari kondisi lokal pengguna | Klasifikasi kesegaran visual tidak akurat untuk spesies lokal tertentu | Dataset D sudah mencakup spesies umum Indonesia (kembung, nila); batasan dinyatakan terbuka di antarmuka (§12.5); fine-tuning data lokal masuk pekerjaan lanjutan |
+| **R11** | Data latih computer vision berbeda dari ikan dan foto pengguna; asal sampel tidak diketahui dan label berbasis hari penyimpanan | Klasifikasi kesegaran visual tidak akurat untuk spesies, kamera, atau penanganan lokal | Diukur sebagian lewat ujian luar Dataset D; batasan dinyatakan terbuka di antarmuka (§12.5); skor keyakinan rendah ditandai (R12); fine-tuning data lokal masuk pekerjaan lanjutan |
 | **R12** | Kualitas foto dari ponsel pengguna tidak konsisten (pencahayaan, sudut, fokus) | Akurasi klasifikasi menurun di lapangan meski akurat pada data uji | Panduan pengambilan foto ditampilkan saat unggah; skor keyakinan rendah ditandai eksplisit di dashboard, bukan disembunyikan |
 | **R13** | Link sekali pakai untuk foto `after` (F8) tersadap atau diteruskan ke pihak lain sebelum dipakai sopir | Foto `after` bisa diunggah oleh pihak yang salah, mencemari bukti compliance | Token terikat satu `shipment_id`, mati otomatis setelah dipakai sekali atau kedaluwarsa 24 jam; tidak ada data sensitif lain yang bisa diakses lewat token selain form unggah foto pengiriman tersebut |
 
@@ -1160,4 +1161,5 @@ Ringkasan agar perbedaan terhadap proposal awal dapat ditelusuri.
 | Klaim keterjangkauan | Tanpa angka | BOM, tier harga, biaya Azure, margin, titik impas | Diferensiasi utama harus terukur (§14) |
 | Daftar pustaka | "Disarankan untuk ditelusuri dan diverifikasi" | Terverifikasi dengan URL | §18.2 |
 | Fitur computer vision kesegaran ikan | Ada di worksheet awal | Sempat tidak tercantum di draf PRD v1.0 ini, dikonfirmasi ulang tetap dibutuhkan oleh PM, ditambahkan sebagai F8 dengan Dataset C dan D | §6 (F8), §12.5, §16 (R11, R12) |
+| Ruang lingkup klasifikasi F8 | Mata, insang, atau tekstur, dilatih pada Dataset C dan D | Pemeriksaan data menunjukkan D berisi foto ikan utuh dan label organoleptiknya untuk ikan lain; MVP hanya mata, C untuk latih dan uji, D untuk ujian luar | §6 (F8), §12.5, §16 (R11) |
 | Pengambil foto `after` pada F8 | Diasumsikan pelaku bisnis/admin gudang, sama seperti foto `before` | Kontradiksi dengan Persona 2 (Pak Joko, sengaja bukan pengguna aplikasi) ditemukan saat review; foto `after` dipindah ke link sekali pakai untuk sopir, tanpa login | §3 (Persona 2), §6 (F8), §10 (`shipment_photo_links`), §11, §16 (R13) |

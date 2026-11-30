@@ -1,0 +1,771 @@
+{
+  "trained_on": "2026-11-29",
+  "git_ref": "0cb650b7a002c7f75e90ab6f351f7c96c67056bc",
+  "dataset": "ml/data/processed/strawberry_5min.csv",
+  "dataset_sha256": "6eced1ff5f75a3ee8db10599c03685a06c781d23756042ec9817adfde627be7b",
+  "split": {
+    "train": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "validation": [
+      5
+    ],
+    "test": [
+      6
+    ]
+  },
+  "seed": 42,
+  "versions": {
+    "python": "3.13.18",
+    "lightgbm": "4.6.0"
+  },
+  "horizons": {
+    "30": {
+      "model_file": "lgbm_30m.txt",
+      "model_version": "lgbm-forecast-v1",
+      "features": [
+        "temp_c",
+        "lag_5m",
+        "lag_10m",
+        "lag_15m",
+        "lag_30m",
+        "lag_45m",
+        "lag_60m",
+        "mean_15m",
+        "std_15m",
+        "mean_30m",
+        "std_30m",
+        "mean_60m",
+        "std_60m",
+        "rate_short",
+        "rate_long",
+        "minutes_since_start",
+        "hour_sin",
+        "hour_cos",
+        "position_longitudinal_code",
+        "position_vertical_code"
+      ],
+      "params": {
+        "metric": "l1",
+        "learning_rate": 0.03,
+        "feature_fraction": 0.9,
+        "bagging_fraction": 0.9,
+        "bagging_freq": 1,
+        "seed": 42,
+        "deterministic": true,
+        "force_row_wise": true,
+        "verbosity": -1,
+        "objective": "regression_l1",
+        "num_leaves": 63,
+        "min_data_in_leaf": 50
+      },
+      "rounds": 341,
+      "newton_window_min": 30,
+      "residual_sigma_c": 0.6680030358451197,
+      "validation": {
+        "lgbm-forecast-v1": {
+          "keseluruhan": {
+            "n": 19383,
+            "mae": 0.10798762876254822,
+            "rmse": 0.6683942180148428
+          },
+          "excursion": {
+            "n": 1796,
+            "mae": 0.18944050400455412,
+            "rmse": 0.5111069277271926
+          },
+          "rantai dingin stabil": {
+            "n": 17257,
+            "mae": 0.042721950034893985,
+            "rmse": 0.12446476199490178
+          },
+          "prapendinginan": {
+            "n": 330,
+            "mae": 3.077685973818568,
+            "rmse": 4.899865591572918
+          }
+        },
+        "baseline-persistence": {
+          "keseluruhan": {
+            "n": 19383,
+            "mae": 0.13543347263065572,
+            "rmse": 0.871760140466585
+          },
+          "excursion": {
+            "n": 1796,
+            "mae": 0.17633908685968813,
+            "rmse": 0.5355433636230709
+          },
+          "rantai dingin stabil": {
+            "n": 17257,
+            "mae": 0.04623671553572463,
+            "rmse": 0.1578086939271903
+          },
+          "prapendinginan": {
+            "n": 330,
+            "mae": 4.577257575757575,
+            "rmse": 6.463311379696099
+          }
+        },
+        "baseline-newton": {
+          "keseluruhan": {
+            "n": 19383,
+            "mae": 0.1291239524246713,
+            "rmse": 0.8573594731219492
+          },
+          "excursion": {
+            "n": 1796,
+            "mae": 0.17765348586926571,
+            "rmse": 0.5465931990739095
+          },
+          "rantai dingin stabil": {
+            "n": 17257,
+            "mae": 0.04380700146875914,
+            "rmse": 0.14477505139793137
+          },
+          "prapendinginan": {
+            "n": 330,
+            "mae": 4.326565105696443,
+            "rmse": 6.360266372500334
+          }
+        }
+      },
+      "test": {
+        "lgbm-forecast-v1": {
+          "keseluruhan": {
+            "n": 10286,
+            "mae": 0.17281703872839532,
+            "rmse": 0.9105540023659573
+          },
+          "excursion": {
+            "n": 1186,
+            "mae": 0.2541203263544083,
+            "rmse": 0.4760719783086626
+          },
+          "rantai dingin stabil": {
+            "n": 8777,
+            "mae": 0.05439915970023609,
+            "rmse": 0.11936415209534895
+          },
+          "prapendinginan": {
+            "n": 323,
+            "mae": 3.092098850201158,
+            "rmse": 5.018343321552684
+          }
+        },
+        "baseline-persistence": {
+          "keseluruhan": {
+            "n": 10286,
+            "mae": 0.23623886836476768,
+            "rmse": 1.2052078654450382
+          },
+          "excursion": {
+            "n": 1186,
+            "mae": 0.26588701517706576,
+            "rmse": 0.48157225637623535
+          },
+          "rantai dingin stabil": {
+            "n": 8777,
+            "mae": 0.06941164406972769,
+            "rmse": 0.19419430078019467
+          },
+          "prapendinginan": {
+            "n": 323,
+            "mae": 4.660634674922601,
+            "rmse": 6.6618087603707385
+          }
+        },
+        "baseline-newton": {
+          "keseluruhan": {
+            "n": 10286,
+            "mae": 0.22591976778687264,
+            "rmse": 1.1985575293313655
+          },
+          "excursion": {
+            "n": 1186,
+            "mae": 0.26828935436541185,
+            "rmse": 0.4990944353709914
+          },
+          "rantai dingin stabil": {
+            "n": 8777,
+            "mae": 0.06374456793529573,
+            "rmse": 0.1666596377987196
+          },
+          "prapendinginan": {
+            "n": 323,
+            "mae": 4.477193450186696,
+            "rmse": 6.639090548520074
+          }
+        }
+      },
+      "search": [
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 257,
+          "validation_mae": 0.10977891769095033
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 228,
+          "validation_mae": 0.11006580055879224
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 203,
+          "validation_mae": 0.10935633828722097
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 178,
+          "validation_mae": 0.11087208579307285
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 341,
+          "validation_mae": 0.10798762876254822
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 114,
+          "validation_mae": 0.11172368740617142
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 64,
+          "validation_mae": 0.11742150704306321
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 68,
+          "validation_mae": 0.11773330000474688
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 242,
+          "validation_mae": 0.11552980637636215
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 165,
+          "validation_mae": 0.12054451749061676
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 179,
+          "validation_mae": 0.11752653842492769
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 125,
+          "validation_mae": 0.12543446482302203
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 352,
+          "validation_mae": 0.1094059991618185
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 252,
+          "validation_mae": 0.1099480623655439
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 207,
+          "validation_mae": 0.10809640948797465
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 113,
+          "validation_mae": 0.11062565454201344
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 131,
+          "validation_mae": 0.10931513967920692
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 173,
+          "validation_mae": 0.11111130060541657
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 66,
+          "validation_mae": 0.11766371509197213
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 65,
+          "validation_mae": 0.11750614160180355
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 255,
+          "validation_mae": 0.11556967384111294
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 151,
+          "validation_mae": 0.12046341853359396
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 177,
+          "validation_mae": 0.11726167335257817
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 153,
+          "validation_mae": 0.12482686199412737
+        }
+      ]
+    },
+    "60": {
+      "model_file": "lgbm_60m.txt",
+      "model_version": "lgbm-forecast-v1",
+      "features": [
+        "temp_c",
+        "lag_5m",
+        "lag_10m",
+        "lag_15m",
+        "lag_30m",
+        "lag_45m",
+        "lag_60m",
+        "mean_15m",
+        "std_15m",
+        "mean_30m",
+        "std_30m",
+        "mean_60m",
+        "std_60m",
+        "rate_short",
+        "rate_long",
+        "minutes_since_start",
+        "hour_sin",
+        "hour_cos"
+      ],
+      "params": {
+        "metric": "l1",
+        "learning_rate": 0.03,
+        "feature_fraction": 0.9,
+        "bagging_fraction": 0.9,
+        "bagging_freq": 1,
+        "seed": 42,
+        "deterministic": true,
+        "force_row_wise": true,
+        "verbosity": -1,
+        "objective": "regression_l1",
+        "num_leaves": 31,
+        "min_data_in_leaf": 50
+      },
+      "rounds": 127,
+      "newton_window_min": 30,
+      "residual_sigma_c": 1.047352145154211,
+      "validation": {
+        "lgbm-forecast-v1": {
+          "keseluruhan": {
+            "n": 19323,
+            "mae": 0.17237414366972845,
+            "rmse": 1.0494728911223152
+          },
+          "excursion": {
+            "n": 1815,
+            "mae": 0.28030915521268995,
+            "rmse": 0.660964288363832
+          },
+          "rantai dingin stabil": {
+            "n": 17178,
+            "mae": 0.059478172664062,
+            "rmse": 0.15983152149592106
+          },
+          "prapendinginan": {
+            "n": 330,
+            "mae": 5.455480034532951,
+            "rmse": 7.794805299891289
+          }
+        },
+        "baseline-persistence": {
+          "keseluruhan": {
+            "n": 19323,
+            "mae": 0.23022672462868085,
+            "rmse": 1.4202817359017277
+          },
+          "excursion": {
+            "n": 1815,
+            "mae": 0.27452672176308535,
+            "rmse": 0.685373687056259
+          },
+          "rantai dingin stabil": {
+            "n": 17178,
+            "mae": 0.0684285132145768,
+            "rmse": 0.22309882507358506
+          },
+          "prapendinginan": {
+            "n": 330,
+            "mae": 8.408909090909091,
+            "rmse": 10.62740664480001
+          }
+        },
+        "baseline-newton": {
+          "keseluruhan": {
+            "n": 19323,
+            "mae": 0.22234787407220868,
+            "rmse": 1.396065109827464
+          },
+          "excursion": {
+            "n": 1815,
+            "mae": 0.27633387772114504,
+            "rmse": 0.7051480754134015
+          },
+          "rantai dingin stabil": {
+            "n": 17178,
+            "mae": 0.06588515057028403,
+            "rmse": 0.2066167957638049
+          },
+          "prapendinginan": {
+            "n": 330,
+            "mae": 8.070020806475974,
+            "rmse": 10.448237133766245
+          }
+        }
+      },
+      "test": {
+        "lgbm-forecast-v1": {
+          "keseluruhan": {
+            "n": 10232,
+            "mae": 0.2977267350838177,
+            "rmse": 1.4482364624117567
+          },
+          "excursion": {
+            "n": 1214,
+            "mae": 0.412585095370432,
+            "rmse": 0.6648454952219361
+          },
+          "rantai dingin stabil": {
+            "n": 8695,
+            "mae": 0.08324017841936503,
+            "rmse": 0.16223841728710323
+          },
+          "prapendinginan": {
+            "n": 323,
+            "mae": 5.63990184594904,
+            "rmse": 8.004450633682087
+          }
+        },
+        "baseline-persistence": {
+          "keseluruhan": {
+            "n": 10232,
+            "mae": 0.4191556880375293,
+            "rmse": 1.9828045243943138
+          },
+          "excursion": {
+            "n": 1214,
+            "mae": 0.41581219110378914,
+            "rmse": 0.6608974889792247
+          },
+          "rantai dingin stabil": {
+            "n": 8695,
+            "mae": 0.10907383553766534,
+            "rmse": 0.2922128398287489
+          },
+          "prapendinginan": {
+            "n": 323,
+            "mae": 8.77897213622291,
+            "rmse": 10.981907409314159
+          }
+        },
+        "baseline-newton": {
+          "keseluruhan": {
+            "n": 10232,
+            "mae": 0.4058340850722265,
+            "rmse": 1.9509624472495677
+          },
+          "excursion": {
+            "n": 1214,
+            "mae": 0.43288716117548903,
+            "rmse": 0.7022795675116834
+          },
+          "rantai dingin stabil": {
+            "n": 8695,
+            "mae": 0.1022352428630423,
+            "rmse": 0.2566421161414161
+          },
+          "prapendinginan": {
+            "n": 323,
+            "mae": 8.476885164389552,
+            "rmse": 10.81424318479775
+          }
+        }
+      },
+      "search": [
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 190,
+          "validation_mae": 0.17733242442586236
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 230,
+          "validation_mae": 0.18082759735755805
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 155,
+          "validation_mae": 0.18094538085632725
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 115,
+          "validation_mae": 0.18478154650583264
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 120,
+          "validation_mae": 0.17539603902117137
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 125,
+          "validation_mae": 0.18402665235689727
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 636,
+          "validation_mae": 0.17573892516258555
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 327,
+          "validation_mae": 0.19398542512217146
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 587,
+          "validation_mae": 0.1812774900713323
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 249,
+          "validation_mae": 0.2050428796324945
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 490,
+          "validation_mae": 0.19415429325883163
+        },
+        {
+          "feature_set": "dengan posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 249,
+          "validation_mae": 0.21426416058168585
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 688,
+          "validation_mae": 0.17662965852968007
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 281,
+          "validation_mae": 0.1852900262874384
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 127,
+          "validation_mae": 0.17237414366972845
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 183,
+          "validation_mae": 0.18538398525431304
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 160,
+          "validation_mae": 0.18012731188448483
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "regression_l1",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 97,
+          "validation_mae": 0.18728465436952207
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 50,
+          "rounds": 648,
+          "validation_mae": 0.17296432171837153
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 15,
+          "min_data_in_leaf": 200,
+          "rounds": 406,
+          "validation_mae": 0.1927338539087451
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 50,
+          "rounds": 563,
+          "validation_mae": 0.17854084957497626
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 31,
+          "min_data_in_leaf": 200,
+          "rounds": 275,
+          "validation_mae": 0.20456792214615693
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 50,
+          "rounds": 531,
+          "validation_mae": 0.19111400366134512
+        },
+        {
+          "feature_set": "tanpa posisi",
+          "objective": "huber",
+          "num_leaves": 63,
+          "min_data_in_leaf": 200,
+          "rounds": 236,
+          "validation_mae": 0.21330011938481414
+        }
+      ]
+    }
+  }
+}

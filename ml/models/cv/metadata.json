@@ -1,0 +1,98 @@
+{
+  "model_version": "cv-eye-v1",
+  "model_file": "cv-eye-v1.onnx",
+  "status": "tidak dipakai: kalah dari baseline",
+  "architecture": "mobilenet_v2",
+  "seed": 43,
+  "classes": [
+    "sangat_segar",
+    "segar",
+    "tidak_segar"
+  ],
+  "input": {
+    "size": 224,
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "layout": "NCHW RGB"
+  },
+  "temperature": 4.0769270093548915,
+  "low_confidence_threshold": 0.7,
+  "trained_on": "2026-11-29",
+  "train_git_ref": "060949b7e976b7cb1efefa1baf3a4265f4447767",
+  "evaluation_git_ref": "14fc10d0b13c9a7aeeca580f6504ce8cb7661c4b",
+  "datasets": {
+    "fish_eyes": {
+      "doi": "10.17632/xzyx7pbr3w.1",
+      "license": "CC BY 4.0"
+    },
+    "dafif": {
+      "doi": "10.17632/vx4ptwk3pb.1",
+      "license": "CC BY 4.0"
+    }
+  },
+  "sha256": "91f87cac973730117a9d33fbbe628d6da9e7078087cf2142280f076fa2ff96f6",
+  "onnx_max_logit_difference": 3.3676624298095703e-06,
+  "meaning": "Perkiraan kesegaran berbasis hari penyimpanan; belum divalidasi uji organoleptik.",
+  "test_fish_eyes": {
+    "n": 475,
+    "accuracy": 0.3705263157894737,
+    "macro_f1": 0.2761517791828723,
+    "f1": {
+      "sangat_segar": 0.5066162570888468,
+      "segar": 0.0,
+      "tidak_segar": 0.3218390804597701
+    },
+    "confusion": [
+      [
+        134,
+        0,
+        21
+      ],
+      [
+        122,
+        0,
+        38
+      ],
+      [
+        118,
+        0,
+        42
+      ]
+    ]
+  },
+  "external_dafif": {
+    "n": 2503,
+    "accuracy": 0.32041550139832203,
+    "macro_f1": 0.23774042838749251,
+    "f1": {
+      "sangat_segar": 0.3037974683544304,
+      "segar": 0.008714596949891068,
+      "tidak_segar": 0.40070921985815605
+    },
+    "confusion": [
+      [
+        348,
+        1,
+        50
+      ],
+      [
+        348,
+        2,
+        106
+      ],
+      [
+        1196,
+        0,
+        452
+      ]
+    ]
+  }
+}

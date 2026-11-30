@@ -12,9 +12,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from services.alerting.scanner import scan
+from services.alerting.scanner import forecast_model, scan
+from services.shelflife.repository import refresh_active
 
-from . import auth, dashboard, simulation, telemetry
+from . import auth, dashboard, shelflife, simulation, telemetry
 from .db import transaction
 
 load_dotenv()
@@ -22,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 def scan_once():
+    # Muat model sebelum mengunci agar pemindaian pertama tidak menahan kunci lama.
+    forecast_model()
     conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=5)
     try:
         with conn, conn.cursor() as cur:
@@ -32,12 +35,29 @@ def scan_once():
         conn.close()
 
 
+def refresh_shelf_life_once() -> int | None:
+    """Perbarui shelf_life_states untuk pengiriman aktif yang punya data baru (F3)."""
+    model = forecast_model()
+    conn = psycopg2.connect(os.environ["DATABASE_URL"], connect_timeout=5)
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_try_advisory_xact_lock(%s)", (847206185,))
+            if cur.fetchone()[0]:
+                return refresh_active(conn, model)
+    finally:
+        conn.close()
+
+
 async def schedule_alerts(stop: asyncio.Event):
     while not stop.is_set():
         try:
             await asyncio.to_thread(scan_once)
         except psycopg2.Error:
             logger.warning("Scheduled alert scan failed", exc_info=False)
+        try:
+            await asyncio.to_thread(refresh_shelf_life_once)
+        except Exception:  # noqa: BLE001 - penjadwal tidak boleh berhenti
+            logger.warning("Scheduled shelf life update failed", exc_info=True)
         try:
             # Scan faster while a dashboard simulation compresses time.
             await asyncio.wait_for(stop.wait(), timeout=5 if simulation.any_running() else 30)
@@ -97,6 +117,7 @@ def health():
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
+app.include_router(shelflife.router, prefix="/api")
 app.include_router(telemetry.router, prefix="/api")
 app.include_router(simulation.router, prefix="/api")
 

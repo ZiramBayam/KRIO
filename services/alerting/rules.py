@@ -9,8 +9,8 @@ Jenis peringatan mengikuti kolom ``alerts.kind`` pada skema basis data:
 - ``KEGAGALAN_PENDINGIN`` — suhu terukur sudah keluar dari rentang produk;
 - ``DEVICE_OFFLINE``      — perangkat berhenti mengirim telemetri.
 
-``PREDICTED_EXCURSION`` sengaja tidak dipakai di sini: jenis itu untuk peringatan
-berbasis prediksi suhu (F2, issue #61), bukan untuk pelanggaran yang sudah terjadi.
+``PREDICTED_EXCURSION`` berasal dari prediksi suhu, bukan dari pelanggaran yang
+sudah terjadi; penilaiannya ada di ``anomaly.py``.
 
 ``PINTU_DIBUKA`` (lihat ``residual.py``, issue #62/F4) memakai deteksi anomali
 residual + CUSUM untuk membedakan simpangan singkat (pintu dibuka, info) dari
@@ -27,6 +27,16 @@ from datetime import datetime, timedelta
 KIND_THRESHOLD = "KEGAGALAN_PENDINGIN"
 KIND_OFFLINE = "DEVICE_OFFLINE"
 KIND_DOOR_OPEN = "PINTU_DIBUKA"
+KIND_PREDICTED = "PREDICTED_EXCURSION"
+
+# Penanda pesan KEGAGALAN_PENDINGIN dari detektor residual, agar peredamannya
+# terpisah dari peringatan ambang yang memakai jenis yang sama.
+RESIDUAL_FAILURE_MARKER = "kegagalan pendingin terduga"
+
+# Jendela peredaman peringatan anomali (PRD §6, F2 dan F4).
+DOOR_COOLDOWN = timedelta(hours=1)
+PREDICTED_COOLDOWN = timedelta(minutes=30)
+RESIDUAL_COOLDOWN = timedelta(minutes=30)
 
 # Ambang keparahan, dinyatakan sebagai simpangan dari batas produk (°C).
 SEVERITY_CRITICAL_C = 5.0
@@ -76,6 +86,8 @@ class AlertDraft:
     severity: str
     raised_at: datetime
     message: str
+    predicted_for: datetime | None = None
+    resolved_at: datetime | None = None
 
 
 def severity_for(deviation_c: float) -> str:

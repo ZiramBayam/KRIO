@@ -1,6 +1,6 @@
 "use client";
 
-// Same origin in production (nginx proxies /api). For `next dev`, set
+// Same origin in production (Caddy proxies /api). For `next dev`, set
 // NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 so the browser calls the local API.
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
 const KEY = "krio.session";

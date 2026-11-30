@@ -19,6 +19,6 @@ Buka http://localhost:3000. `KRIO_CORS_ORIGINS` di API harus memuat
 
 ## Build produksi
 
-`npm run build` menghasilkan `out/`. Di VM demo, nginx menyajikan `out/` dan
+`npm run build` menghasilkan `out/`. Di VPS demo, Caddy menyajikan `out/` dan
 meneruskan `/api/` ke FastAPI di origin yang sama, jadi
 `NEXT_PUBLIC_API_BASE` dibiarkan kosong. Lihat `docs/demo/runbook.md`.

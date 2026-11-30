@@ -244,7 +244,7 @@ Aturan main: **jika model tidak mengalahkan baseline sederhana, PRD ini mengharu
 
 ## 7. Arsitektur Sistem
 
-Keputusan deployment demo menggunakan satu VM yang disetujui lab. Aliran data demo dan rancangan produksi dijelaskan pada [catatan arsitektur deployment](demo/azure.md).
+Demo di-host pada satu VPS dengan persetujuan asisten praktikum. Keputusan hosting, aliran data demo, dan rancangan produksi dijelaskan pada [catatan hosting](demo/hosting.md).
 
 ```
 ┌─ SUMBER DATA ────────────────────────────────────────────────────────┐

@@ -123,17 +123,6 @@ def seed(conn, password):
                 (device_id, device_id),
             )
 
-        for key, severity, minutes in (("warning", "warning", 120), ("critical", "critical", 60)):
-            cur.execute(
-                """
-                INSERT INTO alerts (id, tenant_id, device_id, shipment_id, kind, severity, raised_at, message)
-                VALUES (%s, %s, %s, %s, 'KEGAGALAN_PENDINGIN', %s, %s, %s)
-                ON CONFLICT (id) DO NOTHING
-                """,
-                (seed_id(key), tenant_id, seed_id(DEVICES[0][0]), shipment_id, severity,
-                 now - timedelta(minutes=minutes), f"Contoh demo: suhu melampaui ambang ({severity})"),
-            )
-
 
 def main():
     load_dotenv()
@@ -154,7 +143,7 @@ def main():
         seed(conn, password or "password123")
     finally:
         conn.close()
-    print("Demo tenant, accounts, devices, shipment, readings and sample alerts are ready.")
+    print("Demo tenant, accounts, devices, shipment, and readings are ready.")
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ SQL
 fi
 
 if [ ! -d /home/krio/KRIO/.git ]; then
-  runuser -u krio -- git clone --quiet "$REPO" /home/krio/KRIO
+  runuser -u krio -- git clone --quiet --branch "$BRANCH" "$REPO" /home/krio/KRIO
 fi
 [ -x /home/krio/KRIO/.venv/bin/python ] || runuser -u krio -- python3 -m venv /home/krio/KRIO/.venv
 

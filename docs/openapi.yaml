@@ -284,6 +284,7 @@ paths:
       operationId: shelf_life_api_shipments__shipment_id__shelf_life_get
       security:
       - HTTPBearer: []
+      - APIKeyCookie: []
       parameters:
       - name: shipment_id
         in: path

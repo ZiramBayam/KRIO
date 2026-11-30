@@ -117,7 +117,24 @@ nav { display: flex; flex-direction: column; gap: 4px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .split { display: grid; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .grid-3 { grid-template-columns: 1fr; } .split { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .shell { grid-template-columns: 1fr; } .sidebar { position: static; height: auto; } }
+/* Phones: the sidebar becomes a compact sticky header with a scrollable menu
+   row, so monitoring content starts in the first screen. */
+@media (max-width: 760px) {
+  .shell { grid-template-columns: 1fr; }
+  .sidebar {
+    position: sticky; top: 0; z-index: 20; height: auto; flex-direction: row; flex-wrap: wrap;
+    align-items: center; gap: 10px 12px; padding: 10px 16px;
+    border-right: 0; border-bottom: 1px solid var(--color-border);
+  }
+  .sidebar nav { order: 3; flex: 1 0 100%; flex-direction: row; overflow-x: auto; scrollbar-width: none; }
+  .sidebar nav::-webkit-scrollbar { display: none; }
+  .nav-item { flex: none; height: 36px; }
+  .account { margin: 0 0 0 auto; padding: 0; border: 0; display: flex; align-items: center; gap: 6px; }
+  .account-mail, .account-role, .theme-toggle span { display: none; }
+  .account .theme-toggle { margin: 0; padding: 2px; }
+  .account .btn { height: 36px; }
+  .content { padding: 18px 16px 32px; }
+}
 
 /* Device card */
 .device-card { text-decoration: none; color: inherit; transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease; }

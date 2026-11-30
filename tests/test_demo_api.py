@@ -450,3 +450,45 @@ def test_login_sets_http_only_session_cookie(database):
         assert browser.get("/api/auth/me").json()["email"] == "admin@demo.com"
         assert browser.post("/api/auth/logout").status_code == 204
         assert browser.get("/api/auth/me").status_code == 401
+
+
+def test_forecast_job_stores_rows_once_per_reading_and_serves_them(client, database, monkeypatch):
+    from services.api import forecasts, main
+
+    class Fixed:
+        def forecast(self, readings, **_):
+            issued = max(ts for ts, _ in readings)
+            return [
+                {"issued_at": issued, "target_ts": issued + timedelta(minutes=h), "horizon_min": h,
+                 "predicted_c": 2.5 + h / 60, "model_version": "lgbm-forecast-v1"}
+                for h in (30, 60)
+            ]
+
+    class Broken:
+        def forecast(self, readings, **_):
+            raise RuntimeError("model failed")
+
+    device, _ = _replace_readings(database, "KRIO-0001", [2.0] * 24)
+    with database, database.cursor() as cur:
+        cur.execute("DELETE FROM forecasts")
+
+    monkeypatch.setattr(main, "forecast_model", lambda: Broken())
+    assert main.refresh_forecasts_once() == 0
+
+    monkeypatch.setattr(main, "forecast_model", lambda: Fixed())
+    first = main.refresh_forecasts_once()
+    assert first is not None and first >= 2
+    assert main.refresh_forecasts_once() == 0  # no new reading, no new forecast
+
+    auth = headers(client)
+    rows = client.get("/api/forecasts", params={"device_id": device}, headers=auth).json()
+    assert [(r["horizon_min"], r["predicted_c"]) for r in rows] == [(30, 3.0), (60, 3.5)]
+    assert client.get("/api/forecasts", params={"device_id": device}).status_code == 401
+    other = headers(client, "other@test.local")
+    assert client.get("/api/forecasts", params={"device_id": device}, headers=other).status_code == 404
+
+    # A device that stopped sending gets no new forecast.
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE readings SET ts = ts - interval '2 hours' WHERE device_id = %s", (device,))
+        cur.execute("DELETE FROM forecasts")
+    assert forecasts.refresh_forecasts(database, Fixed()) == 0

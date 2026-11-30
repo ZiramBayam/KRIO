@@ -21,7 +21,7 @@ export type Shipment = {
   origin: string; destination: string; status: string; started_at: string; ended_at: string | null;
   temp_min_c: number; temp_max_c: number;
 };
-export type Reading = { ts: string; temp_c: number; count: number };
+export type Reading = { ts: string; temp_c: number; count: number; buffered: boolean };
 export type Product = {
   id: string; name: string; temp_min_c: number; temp_max_c: number; shelf_life_ref_h: number;
   ea_j_per_mol: number; t_ref_k: number;
@@ -48,6 +48,12 @@ export type Simulation = {
   sim_elapsed_s: number; started_at: string; ended_at: string | null; sent: number;
   error: string | null; events: SimEvent[];
 };
+
+export type QualityCheck = {
+  id: string; stage: "before" | "after"; freshness_class: string | null;
+  confidence: number | null; low_confidence: boolean | null; created_at: string;
+};
+export type PhotoLink = { token: string; url: string; expires_at: string };
 
 type Session = { user: User };
 
@@ -103,18 +109,26 @@ export async function register(company: string, email: string, password: string)
   try { localStorage.setItem(KEY, JSON.stringify(body.user)); } catch { /* storage unavailable */ }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export function apiUrl(path: string) {
+  return `${BASE}/api${path}`;
+}
+
+export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}/api${path}`, {
+    const headers = new Headers(init.headers);
+    if (!headers.has("Content-Type") && typeof init.body === "string") {
+      headers.set("Content-Type", "application/json");
+    }
+    res = await fetch(apiUrl(path), {
       ...init,
-      credentials: CREDENTIALS,
-      headers: { "Content-Type": "application/json", ...init.headers },
+      credentials: init.credentials ?? CREDENTIALS,
+      headers,
     });
   } catch {
     throw new ApiError(0, "Koneksi ke server terputus.");
   }
-  if (res.status === 401) {
+  if (res.status === 401 && init.credentials !== "omit") {
     forget();
     window.location.assign("/login/");
     throw new ApiError(401, "Sesi berakhir. Silakan masuk lagi.");
@@ -123,11 +137,17 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     let detail = `Permintaan gagal (HTTP ${res.status}).`;
     try {
       const body = await res.json();
-      if (typeof body.detail === "string") detail = body.detail;
+      if (typeof body.error?.message === "string") detail = body.error.message;
+      else if (typeof body.detail === "string") detail = body.detail;
       else if (Array.isArray(body.detail) && body.detail[0]?.msg) detail = String(body.detail[0].msg).replace(/^Value error, /, "");
     } catch { /* keep default */ }
     throw new ApiError(res.status, detail);
   }
+  return res;
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await apiResponse(path, init);
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }

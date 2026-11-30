@@ -125,3 +125,16 @@ sudo systemctl disable --now krio-emulator krio-api krio-backup.timer krio-parti
 sudo rm /etc/caddy/sites/krio.caddy
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy
 ```
+
+## Laporan, Foto, dan Email
+
+Layanan `krio-api` menyimpan laporan PDF dan foto di `/var/lib/krio`.
+Cadangkan direktori ini bersama dump PostgreSQL agar referensi foto dan
+laporan tetap bisa dipulihkan. Backup PostgreSQL terjadwal hanya mencakup
+database.
+
+Untuk mengaktifkan email, isi `KRIO_SMTP_HOST`, `KRIO_SMTP_FROM`, dan bila
+diperlukan `KRIO_SMTP_USERNAME` serta `KRIO_SMTP_PASSWORD` di
+`/etc/krio/krio.env`. Port 587 menggunakan STARTTLS. Port 465 menggunakan
+TLS langsung. Tetapkan `KRIO_DASHBOARD_URL` ke URL dashboard dan jalankan
+`sudo systemctl restart krio-api` setelah konfigurasi berubah.

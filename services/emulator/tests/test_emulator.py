@@ -175,3 +175,42 @@ class SimulationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_network_loss_and_cellular_dead_zone_store_and_forward():
+    from emulator.network import Network
+
+    sink = CollectingSink()
+    devices = build_fleet([("KRIO-0001", "cellular")], mode="normal", seed=42, interval_s=10)
+    result = Simulation(devices, sink, 3600, tick_s=10,
+                        network=Network(loss={"cellular": 0.1}, dead_zones=((600, 1200),))).run()
+    assert result["paket_hilang"] > 0
+    assert result["pesan_menunggu_sinkronisasi"] == 0
+    buffered = [payload for payload in sink.messages if payload["buffered"]]
+    assert 45 <= len(buffered) <= 60
+    observed = sorted(sink.messages, key=lambda value: value["ts"])
+    assert all(b["seq"] > a["seq"] for a, b in zip(observed, observed[1:]))
+
+
+def test_lora_backlog_is_reduced_to_four_half_hour_summaries():
+    from emulator.network import Network
+
+    sink = CollectingSink()
+    devices = build_fleet([("KRIO-0003", "lora")], mode="normal", seed=42)
+    started = datetime(2026, 11, 30, 8, tzinfo=timezone.utc)
+    Simulation(devices, sink, 7200, started_at=started,
+               network=Network(dead_zones=((0, 7200),))).run()
+    buffered = [payload for payload in sink.messages if payload["buffered"]]
+    assert len(buffered) == 4
+    assert [payload["sample_count"] for payload in buffered] == [3, 3, 3, 3]
+    assert [payload["seq"] for payload in buffered] == [3, 6, 9, 12]
+
+
+def test_lora_airtime_budget_drops_uplinks():
+    from emulator.network import Network
+
+    sink = CollectingSink()
+    devices = build_fleet([("KRIO-0003", "lora")], mode="normal", seed=42)
+    result = Simulation(devices, sink, 1200, network=Network(lora_airtime_budget=2)).run()
+    assert len(sink.messages) == 2
+    assert result["paket_tertahan_airtime"] == 1

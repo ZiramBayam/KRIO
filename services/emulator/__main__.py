@@ -20,6 +20,7 @@ import re
 import sys
 
 from .fleet import Simulation, build_fleet
+from .network import Network
 from .sinks import make_sink
 from .thermal import MODES
 
@@ -68,6 +69,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="tujuan pengiriman (default: stdout)")
     p.add_argument("--endpoint", help="URL lengkap POST /api/ingest untuk --sink http")
     p.add_argument("--dsn", default=os.getenv("DATABASE_URL"), help="DSN PostgreSQL untuk --sink postgres")
+    p.add_argument("--cellular-loss", type=float, default=0, help="probabilitas paket seluler hilang (0–1)")
+    p.add_argument("--lora-loss", type=float, default=0, help="probabilitas paket LoRa hilang (0–1)")
+    p.add_argument("--dead-zone", type=parse_duration, nargs=2, action="append", default=[],
+                   metavar=("MULAI", "DURASI"), help="jendela tanpa koneksi, misalnya 10m 30m")
+    p.add_argument("--lora-airtime-budget", type=float, default=144,
+                   help="anggaran airtime LoRa per perangkat dalam detik per 24 jam simulasi")
+    p.add_argument("--lora-uplink-airtime", type=float, default=1,
+                   help="asumsi airtime per uplink LoRa dalam detik")
     p.add_argument("--seed", type=int, default=42, help="seed acak agar simulasi dapat diulang (default: 42)")
     return p
 
@@ -79,6 +88,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--interval must be a positive number of seconds")
     if args.speed < 0:
         parser.error("--speed must be nonnegative")
+    if not all(0 <= loss <= 1 for loss in (args.cellular_loss, args.lora_loss)):
+        parser.error("packet-loss probabilities must be in [0, 1]")
+    if not (0 < args.lora_uplink_airtime <= args.lora_airtime_budget < float("inf")):
+        parser.error("LoRa airtime values must be positive and one uplink must fit in the budget")
+    if any(duration <= 0 for _, duration in args.dead_zone):
+        parser.error("dead-zone durations must be positive")
     specs = [(args.device_id, args.link)] if args.device_id else args.devices
 
     devices = build_fleet(
@@ -103,6 +118,12 @@ def main(argv: list[str] | None = None) -> int:
         tick_s=min(30, *(device.interval_s for device in devices)),
         speed=args.speed,
         offline_seconds=args.offline_duration,
+        network=Network(
+            loss={"cellular": args.cellular_loss, "lora": args.lora_loss},
+            dead_zones=tuple((start, start + duration) for start, duration in args.dead_zone),
+            lora_airtime_budget=args.lora_airtime_budget,
+            lora_uplink_airtime=args.lora_uplink_airtime,
+        ),
     )
 
     try:

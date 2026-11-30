@@ -10,6 +10,9 @@ Berkas dikunci pada satu commit dan SHA-256; isinya hanya lapisan Keras standar.
      juga dengan potongan tengah lebih sempit bila bingkai latihnya lebih ketat.
   2. Fitur lapisan pooling model itu dilatih ulang (regresi logistik) pada
      skenario lintas sesi, tiga kelas dan dua kelas.
+  3. Ambang keputusan: dipilih pada satu sumber lalu dipakai pada sumber lain,
+     dengan batas atas bila ambang dipilih pada data nilai. Dataset D memakai
+     label organoleptik.
 
 Keluaran: external_model.json
 """
@@ -25,7 +28,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from ml.cv import dataset
+from ml.cv import dataset, organoleptic, study
 from ml.cv.external import binary_report
 from ml.cv.labels import binary_targets
 from ml.cv.protocols import CROSS_SESSION, binary_folds, cross_session_mean, protocols
@@ -90,8 +93,8 @@ def main() -> int:
     if list(args.inputs.rglob("mfed_manifest.csv")):
         sources["MFED"] = dataset.load_mfed(args.inputs, args.workdir)
 
-    report = {"model": URL, "inference": {}, "transfer": {}}
-    features = {}
+    report = {"model": URL, "inference": {}, "transfer": {}, "threshold": []}
+    features, saved = {}, {}
     for name, frame in sources.items():
         report["inference"][name] = {}
         for crop in CROPS:
@@ -101,7 +104,23 @@ def main() -> int:
                 features[name] = np.concatenate([o[1] for o in outputs])
             result = binary_report(probability, frame["target"].to_numpy(), THRESHOLDS)
             report["inference"][name][str(crop)] = result
+            saved[name, crop] = probability
             print(name, crop, json.dumps(result), flush=True)
+
+    daily = organoleptic.daily_scores(
+        pd.read_csv(REPOSITORY / "ml" / "data" / "processed" / "dafif_organoleptic.csv")
+    )
+    truth = {name: binary_targets(frame["target"].to_numpy()) for name, frame in sources.items()}
+    truth["D"] = organoleptic.not_fresh(sources["D"], daily).to_numpy()
+    for crop in CROPS:
+        for chosen_on in sources:
+            threshold = study.best_threshold(truth[chosen_on], saved[chosen_on, crop])
+            for target in sources:
+                probability = saved[target, crop]
+                row = {"crop": crop, "threshold_from": chosen_on, "scored_on": target, "threshold": threshold,
+                       **study.scores(truth[target], probability >= threshold, probability)}
+                report["threshold"].append(row)
+                print("AMBANG", json.dumps(row), flush=True)
 
     y_fish = fish["target"].to_numpy()
     folds = protocols(fish)

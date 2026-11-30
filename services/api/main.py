@@ -155,6 +155,11 @@ def database_unavailable(request: Request, exc: Exception) -> JSONResponse:
     return errors.response(503, "Database unavailable")
 
 
+@app.exception_handler(Exception)
+def internal_error(request: Request, exc: Exception) -> JSONResponse:
+    return errors.response(500, "Internal server error")
+
+
 class Health(BaseModel):
     status: str
 

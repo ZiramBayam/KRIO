@@ -14,6 +14,7 @@ from services.emulator.device_keys import device_key
 from services.emulator.payload import MAX_PAYLOAD_BYTES, SCHEMA
 
 from .db import transaction
+from .simulation import SOURCE_HEADER, SOURCE_SIMULATION, is_simulated
 
 router = APIRouter()
 header = APIKeyHeader(name="X-Device-Key", auto_error=False)
@@ -127,6 +128,10 @@ async def ingest(
     expected = device_key(os.environ["KRIO_DEVICE_SECRET"], data.device_id)
     if not hmac.compare_digest(key.encode(), expected.encode()):
         raise HTTPException(401, "Invalid device key")
+    if is_simulated(data.device_id) and request.headers.get(SOURCE_HEADER) != SOURCE_SIMULATION:
+        # A dashboard simulation owns this device for now; see simulation.SOURCE_HEADER.
+        response.status_code = 200
+        return IngestResult(inserted=False)
     inserted = await run_in_threadpool(store_reading, data)
     if not inserted:
         response.status_code = 200

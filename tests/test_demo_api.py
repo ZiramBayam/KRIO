@@ -4,6 +4,7 @@ import os
 import socket
 import threading
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -78,6 +79,9 @@ def login(client, email="admin@demo.com", password="password123"):
 def headers(client, email="admin@demo.com"):
     response = login(client, email)
     assert response.status_code == 200
+    # Tests authenticate with explicit bearer headers; drop the session cookie so
+    # requests without headers stay anonymous.
+    client.cookies.clear()
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
@@ -359,7 +363,10 @@ class ClientSink:
         self.client = client
 
     def send(self, payload):
-        response = self.client.post("/api/ingest", json=payload, headers=device_headers(payload["device_id"]))
+        response = self.client.post(
+            "/api/ingest", json=payload,
+            headers={**device_headers(payload["device_id"]), "X-KRIO-Source": "simulation"},
+        )
         assert response.status_code in (200, 201), response.text
 
     def close(self):
@@ -407,3 +414,39 @@ def test_simulated_time_scales_offline_threshold():
     draft = evaluate_offline(seen, now, "Boks", link_type="cellular", time_scale=20)
     assert draft is not None and "waktu simulasi" in draft.message
     assert evaluate_offline(seen, now, "Boks", link_type="lora", time_scale=20) is None
+
+
+def test_ingest_skips_other_sources_while_device_is_simulated(client, database, monkeypatch):
+    from services.api import simulation
+
+    code = "KRIO-0001"
+    run = simulation.Run(
+        id=uuid.uuid4(), tenant_id="t", device_id="d", device_code=code,
+        device_label=code, link="cellular", mode="normal",
+    )
+    monkeypatch.setitem(simulation._runs, "t", run)
+    now = datetime.now(timezone.utc)
+    auth = device_headers(code)
+
+    background = build_payload(DeviceConfig(code), now, 1, 3.0)
+    skipped = client.post("/api/ingest", json=background, headers=auth)
+    assert skipped.status_code == 200 and skipped.json() == {"inserted": False}
+
+    simulated = build_payload(DeviceConfig(code), now + timedelta(seconds=1), 2, 3.0)
+    sim_auth = {**auth, simulation.SOURCE_HEADER: simulation.SOURCE_SIMULATION}
+    assert client.post("/api/ingest", json=simulated, headers=sim_auth).status_code == 201
+
+    run.state = "finished"
+    assert client.post("/api/ingest", json=background, headers=auth).status_code == 201
+
+
+def test_login_sets_http_only_session_cookie(database):
+    with TestClient(app, base_url="https://testserver") as browser:
+        response = login(browser)
+        assert response.status_code == 200
+        set_cookie = response.headers["set-cookie"].lower()
+        for part in ("krio_session=", "httponly", "secure", "samesite=strict", "path=/api"):
+            assert part in set_cookie
+        assert browser.get("/api/auth/me").json()["email"] == "admin@demo.com"
+        assert browser.post("/api/auth/logout").status_code == 204
+        assert browser.get("/api/auth/me").status_code == 401

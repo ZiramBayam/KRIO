@@ -38,6 +38,30 @@ def protocols(manifest: pd.DataFrame, seed: int = 42) -> dict[str, tuple[np.ndar
     return result
 
 
+def binary_folds(x: np.ndarray, y: np.ndarray, folds: list, strength: float = 0.01) -> dict:
+    """Regresi logistik dua kelas per lipatan; metrik atas gabungan prediksi.
+
+    `y` berisi 0 (segar) atau 1 (tidak segar). Akurasi seimbang 0,5 berarti
+    setara menebak.
+    """
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.metrics import balanced_accuracy_score, roc_auc_score
+    from sklearn.preprocessing import StandardScaler
+
+    actual, probability = [], []
+    for fit, score in folds:
+        scaler = StandardScaler().fit(x[fit])
+        model = LogisticRegression(C=strength, class_weight="balanced", max_iter=3000)
+        model.fit(scaler.transform(x[fit]), y[fit])
+        actual.append(y[score])
+        probability.append(model.predict_proba(scaler.transform(x[score]))[:, 1])
+    actual, probability = np.concatenate(actual), np.concatenate(probability)
+    return {
+        "balanced_accuracy": float(balanced_accuracy_score(actual, probability >= 0.5)),
+        "auc": float(roc_auc_score(actual, probability)),
+    }
+
+
 def cross_session_mean(scores: dict[str, float]) -> float:
     """Angka pemilihan: rata-rata macro-F1 tiga skenario lintas sesi."""
     return float(np.mean([scores[name] for name in CROSS_SESSION]))

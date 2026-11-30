@@ -75,6 +75,7 @@ class ReadingBucket(BaseModel):
     ts: datetime
     temp_c: float
     count: int
+    buffered: bool
 
 
 @router.get("/readings")
@@ -98,7 +99,8 @@ def readings(
         cur.execute(
             """
             SELECT to_timestamp(floor(extract(epoch FROM r.ts) / %s::int) * %s::int) AS ts,
-                   avg(r.temp_c) AS temp_c, count(*) AS count
+                   sum(r.temp_c::double precision * r.sample_count) / sum(r.sample_count) AS temp_c,
+                   sum(r.sample_count) AS count, bool_or(r.buffered) AS buffered
             FROM readings r JOIN devices d ON d.id = r.device_id
             WHERE d.id = %s AND d.tenant_id = %s AND r.ts >= %s AND r.ts <= %s
             GROUP BY 1 ORDER BY 1

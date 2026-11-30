@@ -5,7 +5,7 @@ import { clock, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 import { Icon } from "./Icon";
 
-type Point = { x: number; temp_c: number | null; f30?: number | null; f60?: number | null };
+type Point = { x: number; temp_c: number | null; buffered?: boolean; f30?: number | null; f60?: number | null };
 
 /** Forecasts for one device issued since `fromMs`, refreshed with the chart. */
 export function useForecasts(deviceId: string | undefined, fromMs: number | null) {

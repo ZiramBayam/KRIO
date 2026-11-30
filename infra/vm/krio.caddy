@@ -3,7 +3,20 @@
 # Caddy obtains and renews the HTTPS certificate once DNS points at the VPS.
 KRIO_HOST {
 	encode zstd gzip
-	request_body {
+	@photo_upload {
+		method POST
+		path /api/shipments/*/quality-checks /api/public/photo-links/*/upload
+	}
+	@standard_body {
+		not {
+			method POST
+			path /api/shipments/*/quality-checks /api/public/photo-links/*/upload
+		}
+	}
+	request_body @photo_upload {
+		max_size 8388608
+	}
+	request_body @standard_body {
 		max_size 1MB
 	}
 	header {

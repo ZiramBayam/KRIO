@@ -25,10 +25,8 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from ml.cv import baselines, dataset, organoleptic, splits, study
-from ml.cv.labels import binary_targets
+from ml.cv import baselines, organoleptic, splits, study, study_data
 from ml.cv.protocols import CROSS_SESSION, protocols
-from ml.cv.views import whole_view
 from ml.scripts.run_explore_features import extract
 
 BACKBONES = {
@@ -53,7 +51,6 @@ PROMPTS = {
 }
 WHOLE_VIEWS = ("ikan", "utuh", "latar")
 PHOTO_COUNTS = (1, 3, 5, 10)
-REPOSITORY = Path(__file__).resolve().parents[2]
 
 
 class Recorder:
@@ -84,18 +81,6 @@ def load_features(paths: list[str], cache: Path) -> dict[str, np.ndarray]:
             np.save(file, x.astype(np.float32))
         result[short] = np.load(file)
     return result
-
-
-def rendered(frame: pd.DataFrame, folder: Path, render) -> list[str]:
-    folder.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for row in frame.itertuples():
-        destination = folder / f"{Path(row.path).stem}.jpg"
-        if not destination.exists():
-            with Image.open(row.path) as image:
-                render(image, row).save(destination, quality=95)
-        paths.append(str(destination))
-    return paths
 
 
 def day_protocols(frame: pd.DataFrame, y: np.ndarray) -> dict:
@@ -182,32 +167,11 @@ def main() -> int:
     previous = sorted(args.inputs.rglob("binary_study.json"))
     record = Recorder(args.output / "binary_study.json", json.loads(previous[0].read_text()) if previous else [])
 
-    processed = REPOSITORY / "ml" / "data" / "processed"
-    daily = organoleptic.daily_scores(pd.read_csv(processed / "dafif_organoleptic.csv"))
-    rejected = set(pd.read_csv(processed / "dafif_rejected.csv")["file"])
-
-    def dafif_columns(frame: pd.DataFrame) -> pd.DataFrame:
-        day_text = frame["day"].astype(str)
-        # `capture` menyimpan nomor sesi pemotretan dalam sehari dari manifes.
-        return frame.assign(capture=frame["session"], session="D" + day_text, lot_day=frame["species"] + " " + day_text,
-                            lot=frame["species"], order=frame["day"])
-
-    fish = dataset.load_fish_eyes(args.inputs, args.workdir)
-    fish = fish[fish["period"] != 1].reset_index(drop=True)
-    taken = pd.to_datetime(fish["taken_on"])
-    fish = fish.assign(
-        session=fish["taken_on"], lot_day=fish["species"] + " " + fish["taken_on"],
-        lot=fish["species"] + " p" + fish["period"].astype(str), order=taken.map(pd.Timestamp.toordinal),
-    )
-    mfed = dataset.load_mfed(args.inputs, args.workdir)
-    # MFED tidak mencantumkan sesi per berkas; kelompok acak hanya untuk pembagian ambang.
-    mfed = mfed.assign(session=(np.arange(len(mfed)) % 5).astype(str), lot_day=mfed["label"])
-    d_eye = dafif_columns(dataset.load_dafif(args.inputs, rejected))
-    d_whole = dafif_columns(dataset.load_dafif_whole(args.inputs, args.workdir))
-
-    eyes = {"C": (fish, binary_targets(fish["target"])), "MFED": (mfed, binary_targets(mfed["target"])),
-            "D mata": (d_eye, organoleptic.not_fresh(d_eye, daily).to_numpy())}
-    y_whole = organoleptic.not_fresh(d_whole, daily).to_numpy()
+    daily = organoleptic.daily_scores(
+        pd.read_csv(study_data.PROCESSED / "dafif_organoleptic.csv"))
+    groups = study_data.load(args.inputs, args.workdir)
+    eyes = {"C": groups["eye_C"], "MFED": groups["eye_MFED"], "D mata": groups["eye_D_mata"]}
+    d_whole, y_whole = groups["whole"]
     print({k: (len(f), int(y.sum())) for k, (f, y) in eyes.items()}, "D utuh", len(d_whole), int(y_whole.sum()),
           flush=True)
 
@@ -215,8 +179,7 @@ def main() -> int:
 
     # Foto utuh Dataset D.
     for view in WHOLE_VIEWS:
-        paths = rendered(d_whole, args.workdir / f"whole_{view}",
-                         lambda image, r: whole_view(image, (r.left, r.top, r.right, r.bottom), view))
+        paths = study_data.render_whole(d_whole, args.workdir, view)
         features = load_features(paths, args.output / "features" / f"whole_{view}")
         plans = day_protocols(d_whole, y_whole)
         run_protocols("D utuh", view, features, d_whole, y_whole, record, plans)

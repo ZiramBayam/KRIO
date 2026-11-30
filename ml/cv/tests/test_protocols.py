@@ -58,6 +58,7 @@ class TampilanTest(unittest.TestCase):
         self.assertEqual(fish.size, (50, 50))
         self.assertEqual(fish.getpixel((25, 2)), (127, 127, 127))
         self.assertEqual(back.getpixel((50, 50)), (127, 127, 127))
+        self.assertEqual(back.getpixel((22, 50)), (127, 127, 127))
         self.assertEqual(back.getpixel((5, 5)), (200, 10, 10))
 
     def test_tampilan_asing_ditolak(self):

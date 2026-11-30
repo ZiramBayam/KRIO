@@ -58,6 +58,9 @@ JOBS: dict[str, Job] = {
         gpu=True,
         kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
     ),
+    "external-model": Job(
+        "14_external_model.ipynb", kernel_sources=("prepare-fish-eyes", "merge-dafif")
+    ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
         gpu=False,

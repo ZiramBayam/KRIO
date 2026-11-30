@@ -101,7 +101,7 @@ def adapt(part, protocol, features, frame, y, folds, record: Recorder) -> None:
     # Sesi untuk penyamaan: satu spesies-periode pada C, satu spesies pada D.
     lot = frame["lot"].to_numpy()
     first = frame.groupby("lot")["order"].transform("min").to_numpy() == day
-    candidates = {k: features[k] for k in ("convnext", "dinov2") if k in features}
+    candidates = {k: features[k] for k in ("convnext", "dinov2", "convnext-mata36") if k in features}
     candidates["gabung fitur"] = np.hstack([features[k] for k in CONCAT if k in features])
     rows = []
     for key, x in candidates.items():
@@ -181,8 +181,11 @@ def main() -> int:
             frame = pd.concat([fish, mfed, eye_d], ignore_index=True)
             labels = np.concatenate([y_fish, y_mfed, y_eye])
             extra = np.arange(len(fish), len(frame))
-            run_nested(part, "lintas sesi + MFED + D", stacked, frame, labels,
-                       [(np.concatenate([a, extra]), b) for a, b in cross], record, False)
+            augmented = [(np.concatenate([a, extra]), b) for a, b in cross]
+            # MFED tidak mencatat waktu: seluruhnya diperlakukan sebagai satu lot.
+            known = frame.assign(lot=frame["lot"].fillna("MFED"), order=frame["order"].fillna(0))
+            adapt(part, "lintas sesi + MFED + D", stacked, known, labels, augmented, record)
+            run_nested(part, "lintas sesi + MFED + D", stacked, frame, labels, augmented, record, False)
         elif part in ("D-mata", "D-utuh"):
             if part == "D-mata":
                 frame, y, features = eye_d, y_eye, read("eye_D_mata")

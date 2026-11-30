@@ -1,6 +1,6 @@
 import unittest
 
-from ml.cv.eyes import Detection, crop_box, select_eye
+from ml.cv.eyes import Detection, crop_box, select_eye, select_fish
 
 
 def det(score, left, top, side, height=None):
@@ -15,6 +15,13 @@ class PilihMataTest(unittest.TestCase):
 
     def test_skor_rendah_tidak_dipakai(self):
         self.assertIsNone(select_eye([det(0.01, 10, 10, 150)], 3000, 3000))
+
+
+class PilihIkanTest(unittest.TestCase):
+    def test_kotak_kecil_dan_seluruh_gambar_diabaikan(self):
+        fish = det(0.3, 100, 1000, 2000, 700)
+        found = select_fish([det(0.9, 0, 0, 150), det(0.8, 0, 0, 3000), fish], 3000, 3000)
+        self.assertEqual(found, fish)
 
 
 class PotongTest(unittest.TestCase):

@@ -33,6 +33,8 @@ class Job:
     notebook: str
     gpu: bool = False
     kernel_sources: tuple[str, ...] = ()
+    datasets: tuple[str, ...] = ()
+    """Dataset Kaggle publik yang selalu dilampirkan."""
 
 
 JOBS: dict[str, Job] = {
@@ -75,6 +77,7 @@ JOBS: dict[str, Job] = {
         "17_replicate.ipynb",
         gpu=True,
         kernel_sources=("prepare-fish-eyes", "prepare-multisource"),
+        datasets=("atcharachumpol/freshness-fish-dataset",),
     ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
@@ -128,7 +131,7 @@ def kernel_metadata(
         "is_private": "true",
         "enable_gpu": str(job.gpu if gpu is None else gpu).lower(),
         "enable_internet": "true",
-        "dataset_sources": list(datasets),
+        "dataset_sources": list(job.datasets) + list(datasets),
         "kernel_sources": [f"{username}/krio-{source}" for source in sources],
         "competition_sources": [],
     }

@@ -32,7 +32,8 @@ VIEWS = ("penuh", "tengah", "mata", "latar")
 STRENGTHS = (0.001, 0.01, 0.1, 1.0)
 
 
-def extract(name: str, paths: list[str], view: str) -> np.ndarray:
+def extract(name: str, paths: list[str], view) -> np.ndarray:
+    """`view` berupa nama tampilan atau fungsi gambar -> gambar 224x224."""
     import timm
     import torch
 
@@ -47,7 +48,8 @@ def extract(name: str, paths: list[str], view: str) -> np.ndarray:
         batch = []
         for path in paths[start : start + 128]:
             with Image.open(path) as image:
-                batch.append(np.asarray(apply_view(image, view), dtype=np.float32) / 255.0)
+                shown = view(image) if callable(view) else apply_view(image, view)
+                batch.append(np.asarray(shown, dtype=np.float32) / 255.0)
         tensor = (torch.from_numpy(np.stack(batch)).permute(0, 3, 1, 2) - mean) / std
         with torch.inference_mode(), torch.autocast(device, enabled=device == "cuda"):
             rows.append(model(tensor.to(device)).float().cpu().numpy())

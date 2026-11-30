@@ -5,7 +5,7 @@ import pandas as pd
 from PIL import Image
 
 from ml.cv.protocols import CROSS_SESSION, RANDOM_REFERENCE, cross_session_mean, protocols
-from ml.cv.views import apply_view, whole_view
+from ml.cv.views import apply_view, eye_view, whole_view
 
 
 def manifest():
@@ -60,6 +60,16 @@ class TampilanTest(unittest.TestCase):
         self.assertEqual(back.getpixel((50, 50)), (127, 127, 127))
         self.assertEqual(back.getpixel((22, 50)), (127, 127, 127))
         self.assertEqual(back.getpixel((5, 5)), (200, 10, 10))
+
+    def test_radius_dan_normalisasi_warna(self):
+        full = eye_view(self.image, None)
+        small = eye_view(self.image, 0.2)
+        self.assertEqual(full.getpixel((0, 0)), (200, 10, 10))
+        self.assertEqual(small.getpixel((40, 40)), (127, 127, 127))
+        r, g, b = eye_view(self.image, None, "gray-world").getpixel((5, 5))
+        self.assertTrue(abs(r - g) <= 1 and abs(g - b) <= 1)
+        with self.assertRaises(ValueError):
+            eye_view(self.image, None, "sepia")
 
     def test_tampilan_asing_ditolak(self):
         with self.assertRaises(ValueError):

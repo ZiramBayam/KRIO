@@ -1,0 +1,30 @@
+# Caddy site for KRIO on the shared VPS. deploy.sh replaces KRIO_HOST with the
+# value from /etc/krio/krio.env and installs it as /etc/caddy/sites/krio.caddy.
+# Caddy obtains and renews the HTTPS certificate once DNS points at the VPS.
+KRIO_HOST {
+	encode zstd gzip
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		-Server
+	}
+
+	# API and its docs on the same origin as the dashboard.
+	@api path /api/* /docs /openapi.json
+	handle @api {
+		reverse_proxy 127.0.0.1:8000
+	}
+
+	# Static Next.js export.
+	handle {
+		root * /var/www/krio
+		@immutable path /_next/static/*
+		header @immutable Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} {path}/ {path}.html /index.html
+		file_server
+	}
+}

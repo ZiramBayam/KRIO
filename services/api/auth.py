@@ -7,14 +7,19 @@ from uuid import UUID
 
 import bcrypt
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import APIKeyCookie, HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from .db import transaction
 
 router = APIRouter(prefix="/auth")
 bearer = HTTPBearer(auto_error=False)
+# The dashboard authenticates with an HttpOnly cookie so the token is never
+# readable from JavaScript; API clients and tests can still send a bearer token.
+COOKIE = "krio_session"
+cookie = APIKeyCookie(name=COOKIE, auto_error=False)
+SESSION_TTL = timedelta(hours=12)
 DUMMY_HASH = bcrypt.hashpw(b"unused", bcrypt.gensalt())
 
 
@@ -52,13 +57,15 @@ def secret() -> str:
 
 def current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    session_cookie: Annotated[str | None, Depends(cookie)],
 ) -> User:
     unauthorized = HTTPException(401, "Invalid or expired session", {"WWW-Authenticate": "Bearer"})
-    if credentials is None:
+    token = credentials.credentials if credentials else session_cookie
+    if not token:
         raise unauthorized
     try:
         claims = jwt.decode(
-            credentials.credentials, secret(), algorithms=["HS256"],
+            token, secret(), algorithms=["HS256"],
             options={"require": ["sub", "exp", "iat"]},
         )
         user_id = str(UUID(claims["sub"]))
@@ -85,7 +92,7 @@ Writer = Annotated[User, Depends(writer)]
 
 
 @router.post("/login")
-def login(form: Login) -> Session:
+def login(form: Login, request: Request, response: Response) -> Session:
     with transaction() as cur:
         cur.execute(
             "SELECT id, tenant_id, email, role, password_hash FROM users WHERE email = %s",
@@ -98,10 +105,22 @@ def login(form: Login) -> Session:
     user = User.model_validate(row)
     now = datetime.now(timezone.utc)
     token = jwt.encode(
-        {"sub": str(user.id), "iat": now, "exp": now + timedelta(minutes=30)},
+        {"sub": str(user.id), "iat": now, "exp": now + SESSION_TTL},
         secret(), algorithm="HS256",
     )
+    # SameSite=Strict keeps the cookie off cross-site requests, which guards the
+    # state-changing POST endpoints against CSRF. Secure follows the scheme that
+    # Caddy forwards, so local HTTP development still works.
+    response.set_cookie(
+        COOKIE, token, max_age=int(SESSION_TTL.total_seconds()), path="/api",
+        httponly=True, secure=request.url.scheme == "https", samesite="strict",
+    )
     return Session(access_token=token, user=user)
+
+
+@router.post("/logout", status_code=204)
+def logout(response: Response) -> None:
+    response.delete_cookie(COOKIE, path="/api", httponly=True, samesite="strict")
 
 
 @router.get("/me")

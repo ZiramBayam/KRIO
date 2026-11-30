@@ -32,12 +32,12 @@ export function finishShipment(local: ShipmentOverlay, shipment: Shipment, statu
 }
 
 // Overlay hanya di memori, dibagi antara daftar/detail; muat ulang menghapusnya.
-// Pisahkan per sesi autentikasi agar perubahan akun lain tidak ikut ditampilkan.
+// Pisahkan per akun agar perubahan akun lain tidak ikut ditampilkan.
 const overlays = new Map<string, ShipmentOverlay>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export function useShipmentOverlay() {
-  const key = session()?.token ?? "";
+  const key = session()?.user.id ?? "";
   const local = useSyncExternalStore(subscribe, () => overlays.get(key) ?? emptyShipmentOverlay, () => emptyShipmentOverlay);
   function update(change: (previous: ShipmentOverlay) => ShipmentOverlay) {
     overlays.set(key, change(overlays.get(key) ?? emptyShipmentOverlay));

@@ -19,8 +19,7 @@ install -d -m 750 -o root -g krio /etc/krio
 install -d -m 700 -o krio -g krio /var/backups/krio
 if [ ! -f /etc/krio/krio.env ]; then
   db_password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
-  umask 027
-  cat > /etc/krio/krio.env <<ENV
+  (umask 027; cat > /etc/krio/krio.env <<ENV
 DATABASE_URL=postgresql://krio_app:${db_password}@127.0.0.1:5432/krio
 JWT_SECRET_KEY=$(secret)
 KRIO_DEVICE_SECRET=$(secret)
@@ -29,6 +28,7 @@ KRIO_CORS_ORIGINS=
 # Public hostname served by Caddy, for example krio.example.com
 KRIO_HOST=
 ENV
+  )
   chown root:krio /etc/krio/krio.env
   chmod 640 /etc/krio/krio.env
   runuser -u postgres -- psql -v ON_ERROR_STOP=1 -q <<SQL

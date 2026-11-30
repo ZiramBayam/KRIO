@@ -3,8 +3,8 @@
 
 rusan     Rus'an dkk. (2026): Swin-Tiny, stage 0-1 dibekukan, kepala linear dan
           MLP (512, ReLU, dropout 0,4), Adam, ReduceLROnPlateau, early stopping,
-          224x224, rotasi, flip, color jitter, undersampling, 70/15/15 dan
-          5 lipatan. Data: Dataset C 4.390 foto (semua periode), Dataset D sesi 2
+          224x224, rotasi, flip, color jitter, undersampling, 70/15/15
+          berstrata spesies dan kelas, serta 5 lipatan untuk kedua kepala. Data: Dataset C 4.390 foto (semua periode), Dataset D sesi 2
           (1.340), Freshness Fish Dataset (1.200): 6.930, sama dengan artikel.
           Tidak tercantum dan kami tetapkan: laju belajar, ukuran batch, jumlah
           epoch dan kesabaran, serta label tiga tingkat Dataset D (dipakai batas
@@ -56,13 +56,20 @@ class Recorder:
 
 def summarize(probability: np.ndarray, target: np.ndarray) -> dict:
     """Skor tiga kelas, serta dua kelas (kelas terakhir melawan sisanya)."""
-    from sklearn.metrics import accuracy_score, balanced_accuracy_score, f1_score, roc_auc_score
+    from sklearn.metrics import (accuracy_score, balanced_accuracy_score, confusion_matrix, f1_score,
+                                 precision_recall_fscore_support, roc_auc_score)
 
     predicted = probability.argmax(1)
+    precision, recall, f1, _ = precision_recall_fscore_support(
+        target, predicted, labels=[0, 1, 2], zero_division=0)
     result = {
         "n": int(len(target)),
         "accuracy": float(accuracy_score(target, predicted)),
         "macro_f1": float(f1_score(target, predicted, average="macro", labels=[0, 1, 2], zero_division=0)),
+        "precision": precision.round(4).tolist(),
+        "recall": recall.round(4).tolist(),
+        "f1": f1.round(4).tolist(),
+        "confusion": confusion_matrix(target, predicted, labels=[0, 1, 2]).tolist(),
     }
     rotten = (target == 2).astype(int)
     if 0 < rotten.sum() < len(rotten):
@@ -215,15 +222,17 @@ def swin_run(frame, fit, validation, score, head, part, scenario, fold, record, 
 def rusan(pool: pd.DataFrame, record: Recorder, args) -> None:
     from sklearn.model_selection import StratifiedKFold
 
-    y = pool["target"].to_numpy()
-    fit, validation, test = replication.split_70_15_15(y)
+    # Artikel menjaga sebaran spesies dan kelas tetap sama di tiap bagian.
+    strata = (pool["species"] + "|" + pool["target"].astype(str)).to_numpy()
+    fit, validation, test = replication.split_70_15_15(strata)
     for head in ("mlp", "linear"):
         swin_run(pool, fit, validation, test, head, "rusan", "uji 15%", 0, record, args)
     development = np.sort(np.concatenate([fit, validation]))
-    folds = StratifiedKFold(5, shuffle=True, random_state=42).split(development, y[development])
-    for number, (a, b) in enumerate(folds):
-        swin_run(pool, development[a], development[b], development[b], "mlp", "rusan", "5 lipatan", number,
-                 record, args)
+    folds = list(StratifiedKFold(5, shuffle=True, random_state=42).split(development, strata[development]))
+    for head in ("mlp", "linear"):
+        for number, (a, b) in enumerate(folds):
+            swin_run(pool, development[a], development[b], development[b], head, "rusan", "5 lipatan", number,
+                     record, args)
 
 
 def honest(pool: pd.DataFrame, record: Recorder, args) -> None:
@@ -381,15 +390,12 @@ def main() -> int:
     parser.add_argument("--workdir", type=Path, default=Path("/tmp/cv"))
     parser.add_argument("--part", action="append", choices=("ordernet", "rusan", "jujur"))
     args = parser.parse_args()
-    parts = args.part or ("ordernet", "rusan", "jujur")
+    parts = args.part or ("rusan", "ordernet", "jujur")
     args.output.mkdir(parents=True, exist_ok=True)
     previous = sorted(args.inputs.rglob("replicate.json"))
     record = Recorder(args.output / "replicate.json", json.loads(previous[0].read_text()) if previous else [])
 
-    fish = dataset.load_fish_eyes(args.inputs, args.workdir)
     every = dataset.load_dafif_whole(args.inputs, args.workdir, unique=False)
-    if "ordernet" in parts:
-        ordernet(every.drop_duplicates("sha256"), record, args)
     if "rusan" in parts or "jujur" in parts:
         daily = organoleptic.daily_scores(
             pd.read_csv(REPOSITORY / "ml" / "data" / "processed" / "dafif_organoleptic.csv"))
@@ -397,14 +403,18 @@ def main() -> int:
         second["target"] = replication.three_grades(
             second.merge(daily, on=["species", "day"], how="left")["overall"].to_numpy())
         barb = dataset.load_silver_barb(args.inputs)
+        fish = dataset.load_fish_eyes(args.inputs, args.workdir)
         pool = pd.concat(
             [fish.assign(source="C"), second.assign(source="D"), barb.assign(source="K")], ignore_index=True)
         print({"C": len(fish), "D": len(second), "K": len(barb)},
               "kelas:", np.bincount(pool["target"]).tolist(), flush=True)
-        if "rusan" in parts:
-            rusan(pool, record, args)
-        if "jujur" in parts:
-            honest(pool, record, args)
+    # Replikasi utama didahulukan, uji pada kondisi baru paling akhir.
+    if "rusan" in parts:
+        rusan(pool, record, args)
+    if "ordernet" in parts:
+        ordernet(every.drop_duplicates("sha256"), record, args)
+    if "jujur" in parts:
+        honest(pool, record, args)
     return 0
 
 

@@ -4,7 +4,9 @@ import {
   CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 
-type Point = { x: number; temp_c: number | null };
+// f30 and f60 are model forecasts plotted at their target time (dashed lines).
+type Point = { x: number; temp_c: number | null; f30?: number | null; f60?: number | null };
+const SERIES: Record<string, string> = { temp_c: "Suhu", f30: "Prediksi 30 menit", f60: "Prediksi 60 menit" };
 
 export function TempChart({
   points, min, max, xLabel, formatX, height = 280, domainX,
@@ -12,7 +14,8 @@ export function TempChart({
   points: Point[]; min: number | null; max: number | null; xLabel: string;
   formatX: (x: number) => string; height?: number; domainX?: [number, number];
 }) {
-  const temps = points.flatMap((p) => (p.temp_c == null ? [] : [p.temp_c]));
+  const temps = points.flatMap((p) => [p.temp_c, p.f30, p.f60].filter((v): v is number => v != null));
+  const hasForecast = points.some((p) => p.f30 != null || p.f60 != null);
   const low = Math.floor(Math.min(...temps, min ?? 0, 0) - 1);
   const high = Math.ceil(Math.max(...temps, max ?? 4, 4) + 1);
   return (
@@ -30,10 +33,14 @@ export function TempChart({
             label={{ value: `Batas atas ${max} °C`, position: "insideTopRight", fill: "var(--color-critical-fg)", fontSize: 12, fontWeight: 600 }} />}
           {min != null && <ReferenceLine y={min} stroke="var(--color-info)" strokeDasharray="6 4"
             label={{ value: `Batas bawah ${min} °C`, position: "insideBottomRight", fill: "var(--color-info-fg)", fontSize: 12, fontWeight: 600 }} />}
-          <Tooltip formatter={(v) => [`${Number(v).toFixed(2)} °C`, "Suhu"]} labelFormatter={(x) => formatX(Number(x))}
+          <Tooltip formatter={(v, name) => [`${Number(v).toFixed(2)} °C`, SERIES[String(name)] ?? "Suhu"]} labelFormatter={(x) => formatX(Number(x))}
             contentStyle={{ borderRadius: 10, border: "1px solid var(--color-border)", fontWeight: 600 }} />
           <Line type="monotone" dataKey="temp_c" stroke="var(--color-primary)" strokeWidth={2.5}
             dot={false} isAnimationActive={false} />
+          {hasForecast && <Line type="monotone" dataKey="f30" stroke="var(--color-warning)" strokeWidth={2}
+            strokeDasharray="5 4" dot={false} connectNulls isAnimationActive={false} />}
+          {hasForecast && <Line type="monotone" dataKey="f60" stroke="var(--color-text-secondary)" strokeWidth={2}
+            strokeDasharray="2 4" dot={false} connectNulls isAnimationActive={false} />}
         </LineChart>
       </ResponsiveContainer>
     </div>

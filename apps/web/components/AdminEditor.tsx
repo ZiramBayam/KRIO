@@ -8,7 +8,6 @@ export function AdminEditor({ title, onClose, children }: { title: string; onClo
   useEffect(() => { dialog.current?.showModal(); }, []);
   return <dialog ref={dialog} className="editor-panel admin-editor" aria-labelledby="editor-title" onCancel={onClose}>
     <div className="page-head"><h2 id="editor-title">{title}</h2><button className="btn btn-ghost btn-sm" onClick={onClose}>Tutup</button></div>
-    <p className="muted">Perubahan sementara untuk sesi halaman ini.</p>
     {children}
   </dialog>;
 }

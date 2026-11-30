@@ -65,7 +65,7 @@ def prepare_mfed(detector, work: Path, output: Path, limit: int | None) -> None:
     frame = pd.DataFrame(rows)
     frame.to_csv(output / "mfed_manifest.csv", index=False, lineterminator="\n")
     pack(crops, output / "mfed.zip")
-    sample = frame[frame["eye_found"]].groupby("label").sample(min(40, len(frame) // 3), random_state=0)
+    sample = frame[frame["eye_found"]].sample(frac=1, random_state=0).groupby("label").head(40)
     report.contact_sheet([(r.label[:6], crops / r.file) for r in sample.itertuples()], output / "mfed_samples.jpg")
     print(f"mfed: {len(frame)} foto, {int(frame['eye_found'].sum())} mata terdeteksi", flush=True)
 

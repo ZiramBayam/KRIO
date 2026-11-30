@@ -74,7 +74,7 @@ def main() -> int:
 
     model = load_model(args.workdir)
     pooled = next(layer for layer in model.layers if isinstance(layer, tf.keras.layers.GlobalAveragePooling2D))
-    both = tf.keras.Model(model.inputs, [model.output, pooled.output])
+    both = tf.keras.Model(model.inputs, [model.outputs[0], pooled.output])
 
     fish = dataset.load_fish_eyes(args.inputs, args.workdir)
     fish = fish[fish["period"] != 1].reset_index(drop=True)

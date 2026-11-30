@@ -22,6 +22,9 @@ export type Shipment = {
   temp_min_c: number; temp_max_c: number;
 };
 export type Reading = { ts: string; temp_c: number; count: number };
+export type Forecast = {
+  issued_at: string; horizon_min: 30 | 60; target_ts: string; predicted_c: number; model_version: string;
+};
 export type Alert = {
   id: string; device_id: string; shipment_id: string | null; kind: string;
   severity: "info" | "warning" | "critical"; message: string; raised_at: string;

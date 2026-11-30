@@ -8,6 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
 import { SignalBars } from "@/components/SignalBars";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ForecastFacts, ForecastLegend, useForecasts, withForecasts } from "@/components/ForecastPanel";
 import { TempChart } from "@/components/TempChart";
 import { api, type Alert, type Device, type Reading } from "@/lib/api";
 import { ago, clock, deviceStatus, KIND_LABEL, link, stamp, temp } from "@/lib/format";
@@ -26,9 +27,11 @@ function Detail() {
     return api<Reading[]>(`/readings?${q}`);
   }, 10000, [id, range]);
   const alerts = usePoll(() => api<Alert[]>("/alerts?status=all"), 10000);
+  const forecasts = useForecasts(id, Date.now() - RANGES[range].hours * 3600_000);
 
   const d = device.data;
-  const points = (readings.data ?? []).map((r) => ({ x: new Date(r.ts).getTime(), temp_c: r.temp_c }));
+  const measured = (readings.data ?? []).map((r) => ({ x: new Date(r.ts).getTime(), temp_c: r.temp_c }));
+  const points = withForecasts(measured, forecasts.data);
   const mine = (alerts.data ?? []).filter((a) => a.device_id === id).slice(0, 8);
 
   return (
@@ -46,7 +49,7 @@ function Detail() {
         <div className="card-head">
           <div>
             <h2>Grafik suhu</h2>
-            <p className="muted" style={{ marginTop: 2 }}>Area hijau adalah rentang aman produk. Garis putus-putus menandai batasnya.</p>
+            <p className="muted" style={{ marginTop: 2 }}>Area hijau adalah rentang aman produk. Garis merah dan biru menandai batasnya, garis oranye dan abu-abu adalah prediksi.</p>
           </div>
           <div className="segmented" role="group" aria-label="Rentang waktu">
             {(Object.keys(RANGES) as (keyof typeof RANGES)[]).map((key) => (
@@ -60,9 +63,15 @@ function Detail() {
           {readings.data && points.length === 0 && (
             <div className="note"><div><b>Belum ada data di rentang ini</b>Pilih 24 jam atau jalankan simulasi untuk mengirim data baru.</div></div>
           )}
-          {points.length > 0 && <TempChart points={points} min={d?.temp_min_c ?? null} max={d?.temp_max_c ?? null}
+          {measured.length > 0 && <TempChart points={points} min={d?.temp_min_c ?? null} max={d?.temp_max_c ?? null}
             xLabel="jam" formatX={(x) => (range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x)))} />}
+          {measured.length > 0 && <ForecastLegend />}
         </div>
+      </div>
+      <div className="card">
+        <div className="card-head"><div><h2>Prediksi suhu</h2>
+          <p className="muted" style={{ marginTop: 2 }}>Model memperkirakan suhu 30 dan 60 menit ke depan dari pembacaan terbaru.</p></div></div>
+        <div className="panel"><ForecastFacts rows={forecasts.data} min={d?.temp_min_c ?? null} max={d?.temp_max_c ?? null} /></div>
       </div>
       <div className="grid-3">
         <div className="card"><div className="panel"><div className="fact-label">Suhu terakhir</div>

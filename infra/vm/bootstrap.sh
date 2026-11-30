@@ -16,6 +16,7 @@ id krio >/dev/null 2>&1 || useradd --create-home --shell /bin/bash krio
 
 secret() { python3 -c 'import secrets; print(secrets.token_urlsafe(48))'; }
 install -d -m 750 -o root -g krio /etc/krio
+install -d -m 700 -o krio -g krio /var/backups/krio
 if [ ! -f /etc/krio/krio.env ]; then
   db_password=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
   umask 027

@@ -10,15 +10,37 @@ export default function PhotoUploadPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const value = window.location.hash.slice(1);
-    if (!/^[a-zA-Z0-9_-]{43}$/.test(value)) {
-      setState("unavailable");
-      return;
+    let request: AbortController | undefined;
+
+    function validateLink() {
+      request?.abort();
+      const value = window.location.hash.slice(1);
+      setError("");
+      if (!/^[a-zA-Z0-9_-]{43}$/.test(value)) {
+        setState("unavailable");
+        return;
+      }
+      const controller = new AbortController();
+      request = controller;
+      setToken(value);
+      setState("loading");
+      api(`/public/photo-links/${value}`, {
+        credentials: "omit", cache: "no-store", signal: controller.signal,
+      })
+        .then(() => {
+          if (!controller.signal.aborted) setState("ready");
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setState("unavailable");
+        });
     }
-    setToken(value);
-    api(`/public/photo-links/${value}`, { credentials: "omit", cache: "no-store" })
-      .then(() => setState("ready"))
-      .catch(() => setState("unavailable"));
+
+    validateLink();
+    window.addEventListener("hashchange", validateLink);
+    return () => {
+      request?.abort();
+      window.removeEventListener("hashchange", validateLink);
+    };
   }, []);
 
   async function upload(event: FormEvent<HTMLFormElement>) {

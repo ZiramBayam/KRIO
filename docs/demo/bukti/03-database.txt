@@ -1,0 +1,13 @@
+           waktu_cek           | perangkat | pembacaan | pengiriman_aktif | produk | alert |       migrasi       
+-------------------------------+-----------+-----------+------------------+--------+-------+---------------------
+ 2026-11-30 12:00:11.737671+00 |         3 |       723 |                3 |      2 |     2 | 0001_initial_schema
+(1 row)
+
+
+postgresql: active
+krio-api: active
+krio-emulator: active
+
+NEXT                        LEFT LAST                              PASSED UNIT                  ACTIVATES
+Mon 2026-11-30 19:00:00 UTC   6h -                                      - krio-backup.timer     krio-backup.service
+Tue 2026-12-01 00:10:00 UTC  12h Mon 2026-11-30 10:39:23 UTC 1h 20min ago krio-partitions.timer krio-partitions.service

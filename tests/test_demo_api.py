@@ -495,3 +495,92 @@ def test_forecast_job_stores_rows_once_per_reading_and_serves_them(client, datab
     with database, database.cursor() as cur:
         cur.execute("SELECT count(*) FROM forecasts WHERE device_id = %s", (device,))
         assert cur.fetchone()[0] == 0
+
+
+def test_product_crud_validation_and_access(client, database):
+    auth = headers(client)
+    viewer = headers(client, "viewer@demo.com")
+    other = headers(client, "other@test.local")
+    form = {"name": "Ikan Kakap", "temp_min_c": 0, "temp_max_c": 4, "shelf_life_ref_h": 200}
+
+    assert client.post("/api/products", json=form, headers=viewer).status_code == 403
+    assert client.post("/api/products", json=dict(form, temp_min_c=5), headers=auth).status_code == 422
+    assert client.post("/api/products", json=dict(form, shelf_life_ref_h=0), headers=auth).status_code == 422
+    created = client.post("/api/products", json=form, headers=auth)
+    assert created.status_code == 201
+    product = created.json()
+    assert product["ea_j_per_mol"] == 60000 and product["t_ref_k"] == pytest.approx(273.15)
+
+    url = f"/api/products/{product['id']}"
+    assert client.get(url, headers=other).status_code == 404
+    assert client.put(url, json=dict(form, name="Ikan Kakap Merah"), headers=auth).json()["name"] == "Ikan Kakap Merah"
+    assert any(p["id"] == product["id"] for p in client.get("/api/products", headers=viewer).json())
+    assert client.delete(url, headers=other).status_code == 404
+    assert client.delete(url, headers=auth).status_code == 204
+    assert client.get(url, headers=auth).status_code == 404
+
+    used = client.get("/api/shipments", headers=auth).json()[0]["product_id"]
+    assert client.delete(f"/api/products/{used}", headers=auth).status_code == 409
+
+
+def test_device_crud_returns_ingest_key(client, database):
+    auth = headers(client)
+    form = {"device_id": "KRIO-0101", "label": "Boks C-01", "link_type": "cellular"}
+
+    assert client.post("/api/devices", json=dict(form, link_type="lora"), headers=auth).status_code == 422
+    assert client.post("/api/devices", json=dict(form, device_id="bad id"), headers=auth).status_code == 422
+    assert client.post("/api/devices", json=form, headers=headers(client, "viewer@demo.com")).status_code == 403
+    created = client.post("/api/devices", json=form, headers=auth)
+    assert created.status_code == 201
+    device = created.json()
+    assert device["device_key"] == device_key(DEVICE_SECRET, "KRIO-0101")
+    assert client.post("/api/devices", json=form, headers=auth).status_code == 409
+
+    # The returned key lets the new device send telemetry right away.
+    payload = build_payload(DeviceConfig("KRIO-0101"), datetime.now(timezone.utc), 1, 3.0)
+    assert client.post("/api/ingest", json=payload, headers={"X-Device-Key": device["device_key"]}).status_code == 201
+
+    url = f"/api/devices/{device['id']}"
+    lora = dict(form, link_type="lora", static_lat=-7.8, static_lon=110.4, label="Gudang C")
+    updated = client.put(url, json=lora, headers=auth)
+    assert updated.status_code == 200 and updated.json()["label"] == "Gudang C"
+    assert client.put(url, json=dict(form, device_id="KRIO-0001"), headers=auth).status_code == 409
+    assert client.put(url, json=form, headers=headers(client, "other@test.local")).status_code == 404
+    assert client.delete(url, headers=auth).status_code == 409  # it already sent a reading
+
+    spare = client.post("/api/devices", json=dict(form, device_id="KRIO-0102"), headers=auth).json()
+    assert client.delete(f"/api/devices/{spare['id']}", headers=auth).status_code == 204
+
+
+def test_shipment_start_complete_and_abort(client, database):
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    active = next(s for s in client.get("/api/shipments", headers=auth).json() if s["status"] == "active")
+    form = {"device_id": active["device_id"], "product_id": active["product_id"],
+            "origin": "Gudang Muara Baru", "destination": "Pasar Senen"}
+
+    assert client.post("/api/shipments", json=form, headers=auth).status_code == 409
+    assert client.post("/api/shipments", json=form, headers=other).status_code == 404
+    assert client.patch(f"/api/shipments/{active['id']}/complete", headers=other).status_code == 404
+
+    done = client.patch(f"/api/shipments/{active['id']}/complete", headers=auth)
+    assert done.status_code == 200
+    assert done.json()["status"] == "completed" and done.json()["ended_at"] is not None
+    assert client.patch(f"/api/shipments/{active['id']}/abort", headers=auth).status_code == 409
+
+    started = client.post("/api/shipments", json=form, headers=auth)
+    assert started.status_code == 201 and started.json()["status"] == "active"
+    aborted = client.patch(f"/api/shipments/{started.json()['id']}/abort", headers=auth)
+    assert aborted.json()["status"] == "aborted"
+
+
+def test_register_creates_owner_in_new_tenant(database):
+    with TestClient(app, base_url="https://testserver") as browser:
+        form = {"company": "CV Laut Biru", "email": "baru@lautbiru.test", "password": "rahasia-panjang"}
+        assert browser.post("/api/auth/register", json=dict(form, password="pendek")).status_code == 422
+        assert browser.post("/api/auth/register", json=dict(form, email="admin@demo.com")).status_code == 409
+        created = browser.post("/api/auth/register", json=form)
+        assert created.status_code == 201
+        assert created.json()["user"]["role"] == "owner"
+        assert browser.get("/api/auth/me").json()["email"] == "baru@lautbiru.test"
+        assert browser.get("/api/devices").json() == []  # new tenant sees nothing from the demo tenant

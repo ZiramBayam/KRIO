@@ -102,20 +102,51 @@ def login(form: Login, request: Request, response: Response) -> Session:
     stored = row["password_hash"] if row else DUMMY_HASH.decode()
     if not password_matches(form.password, stored) or row is None:
         raise HTTPException(401, "Invalid email or password", {"WWW-Authenticate": "Bearer"})
-    user = User.model_validate(row)
+    return issue_session(User.model_validate(row), request, response)
+
+
+def issue_session(user: User, request: Request, response: Response) -> Session:
+    """Sign a token for ``user`` and set it as the dashboard session cookie."""
     now = datetime.now(timezone.utc)
     token = jwt.encode(
         {"sub": str(user.id), "iat": now, "exp": now + SESSION_TTL},
         secret(), algorithm="HS256",
     )
     # SameSite=Strict keeps the cookie off cross-site requests, which guards the
-    # state-changing POST endpoints against CSRF. Secure follows the scheme that
+    # state-changing endpoints against CSRF. Secure follows the scheme that
     # Caddy forwards, so local HTTP development still works.
     response.set_cookie(
         COOKIE, token, max_age=int(SESSION_TTL.total_seconds()), path="/api",
         httponly=True, secure=request.url.scheme == "https", samesite="strict",
     )
     return Session(access_token=token, user=user)
+
+
+class Register(BaseModel):
+    company: str = Field(min_length=1, max_length=120)
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    password: str = Field(min_length=8, max_length=72)
+
+
+@router.post("/register", status_code=201, responses={409: {"description": "Email already registered"}})
+def register(form: Register, request: Request, response: Response) -> Session:
+    """Create a new tenant with its first ``owner`` account and sign it in."""
+    if len(form.password.encode()) > 72:
+        raise HTTPException(422, "Password must be at most 72 bytes")
+    hashed = bcrypt.hashpw(form.password.encode(), bcrypt.gensalt()).decode()
+    with transaction() as cur:
+        cur.execute("SELECT 1 FROM users WHERE email = %s", (form.email,))
+        if cur.fetchone():
+            raise HTTPException(409, "Email already registered")
+        cur.execute("INSERT INTO tenants (name) VALUES (%s) RETURNING id", (form.company.strip(),))
+        tenant_id = cur.fetchone()["id"]
+        cur.execute(
+            "INSERT INTO users (tenant_id, email, password_hash, role) VALUES (%s, %s, %s, 'owner') "
+            "RETURNING id, tenant_id, email, role",
+            (tenant_id, form.email, hashed),
+        )
+        user = User.model_validate(cur.fetchone())
+    return issue_session(user, request, response)
 
 
 @router.post("/logout", status_code=204)

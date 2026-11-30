@@ -37,7 +37,7 @@ def extract(name: str, paths: list[str], view) -> np.ndarray:
     import timm
     import torch
 
-    options = {"img_size": 224} if "dinov2" in name else {}
+    options = {"img_size": 224} if "dinov2" in name or "siglip" in name else {}
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = timm.create_model(name, pretrained=True, num_classes=0, **options).eval().to(device)
     config = timm.data.resolve_model_data_config(model)

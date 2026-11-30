@@ -5,7 +5,7 @@ import pandas as pd
 from PIL import Image
 
 from ml.cv.protocols import CROSS_SESSION, RANDOM_REFERENCE, cross_session_mean, protocols
-from ml.cv.views import apply_view
+from ml.cv.views import apply_view, whole_view
 
 
 def manifest():
@@ -51,6 +51,14 @@ class TampilanTest(unittest.TestCase):
         self.assertEqual(eye.getpixel((112, 112)), (200, 10, 10))
         self.assertEqual(back.getpixel((0, 0)), (200, 10, 10))
         self.assertEqual(back.getpixel((112, 112)), (127, 127, 127))
+
+    def test_foto_utuh_memisahkan_ikan_dan_latar(self):
+        box = (0.25, 0.4, 0.75, 0.6)
+        fish, back = whole_view(self.image, box, "ikan"), whole_view(self.image, box, "latar")
+        self.assertEqual(fish.size, (50, 50))
+        self.assertEqual(fish.getpixel((25, 2)), (127, 127, 127))
+        self.assertEqual(back.getpixel((50, 50)), (127, 127, 127))
+        self.assertEqual(back.getpixel((5, 5)), (200, 10, 10))
 
     def test_tampilan_asing_ditolak(self):
         with self.assertRaises(ValueError):

@@ -6,6 +6,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
+from .network import LORA_SEQ_MODULUS, Network
 from .payload import DeviceConfig, build_payload, encode
 from .sinks import Sink
 from .thermal import BoxThermalModel, ThermalParams
@@ -39,6 +40,8 @@ class Device:
             return None
 
         self.seq += 1
+        if self.config.link == "lora":
+            self.seq %= LORA_SEQ_MODULUS
         self.sent += 1
         self.batt_v = max(3.30, self.batt_v - 0.0004)
         rng = self.model.rng
@@ -69,6 +72,7 @@ class Simulation:
     tick_s: float = 30.0
     speed: float = 0.0
     offline_seconds: float = 1_800.0
+    network: Network = field(default_factory=Network)
 
     def run(self) -> dict:
         t = 0.0
@@ -77,21 +81,21 @@ class Simulation:
             for device in self.devices:
                 device.model.step(t, self.tick_s)
                 payload = device.sample(t, self.started_at, self.offline_seconds)
-                if payload is None:
-                    continue
-                try:
-                    encode(payload)  # menegakkan batas 512 byte
-                except ValueError:
-                    oversize += 1
-                    continue
-                self.sink.send(payload)
+                if payload is not None:
+                    try:
+                        encode(payload)
+                    except ValueError:
+                        oversize += 1
+                        payload = None
+                self.network.transmit(device, t, self.sink, payload)
+                self.network.drain(device, t, self.sink)
             t += self.tick_s
             if self.speed > 0:
                 time.sleep(self.tick_s / self.speed)
 
         return {
             "durasi_simulasi_menit": round(self.duration_s / 60),
-            "pesan_terkirim": sum(d.sent for d in self.devices),
+            **self.network.summary(),
             "pesan_dilewati_offline": sum(d.skipped_offline for d in self.devices),
             "payload_melebihi_batas": oversize,
             "suhu_akhir_c": {d.config.device_id: round(d.model.state.temp_c, 2) for d in self.devices},

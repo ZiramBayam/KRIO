@@ -75,3 +75,20 @@ Uji mencakup rentang suhu tiap mode, bentuk kurva excursion dan door-open, jeda 
 Sink `http` mengirim payload ke `/api/ingest` menggunakan identitas perangkat.
 Lihat [panduan backend demo](../api/README.md) untuk setup, perintah emulator,
 dan cara mengecek pembacaan dari dashboard.
+
+## Simulasi jaringan dan sinkronisasi backlog
+
+Contoh pengujian satu jam dengan 10% packet loss dan zona tanpa koneksi selama
+10 menit. Telemetri yang belum sempat dikirim selama zona tanpa koneksi
+ditandai `buffered` saat koneksi pulih.
+
+```bash
+python -m services.emulator --duration 1h --cellular-loss 0.1 --lora-loss 0.1 --dead-zone 10m 10m
+```
+
+Antrean berada di memori selama proses emulator berjalan. Seluler mengirim
+maksimal 10 pembacaan tertunda per menit simulasi. LoRa mengirim ringkasan
+rata-rata suhu untuk tiap jendela 30 menit UTC dengan `sample_count` dan
+nomor urut sampel terakhir. Anggaran LoRa adalah parameter simulasi yang
+dapat disesuaikan lewat `--lora-airtime-budget` (detik dalam 24 jam per
+perangkat) dan `--lora-uplink-airtime` (detik per pesan).

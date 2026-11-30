@@ -14,12 +14,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: Service Unavailable
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Health'
+                $ref: '#/components/schemas/ErrorResponse'
   /api/auth/login:
     post:
       summary: Login
@@ -37,12 +49,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/auth/register:
     post:
       summary: Register
@@ -62,14 +80,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Session'
-        '409':
-          description: Email already registered
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already registered
+          content: &id001
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/auth/logout:
     post:
       summary: Logout
@@ -77,6 +105,18 @@ paths:
       responses:
         '204':
           description: Successful Response
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/auth/me:
     get:
       summary: Me
@@ -88,6 +128,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/User'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -105,6 +157,18 @@ paths:
                   $ref: '#/components/schemas/Device'
                 type: array
                 title: Response Devices Api Devices Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -124,14 +188,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RegisteredDevice'
-        '409':
-          description: Device ID already registered
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Device ID already registered
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -157,12 +228,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Device'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update Device
       operationId: update_device_api_devices__device_id__put
@@ -190,14 +267,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Device'
-        '409':
-          description: Device ID already registered
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Device ID already registered
+          content: *id001
     delete:
       summary: Delete Device
       description: Delete a device that never sent data; devices with history are
@@ -217,14 +301,21 @@ paths:
       responses:
         '204':
           description: Successful Response
-        '409':
-          description: Device has readings or shipments
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Device has readings or shipments
+          content: *id001
   /api/readings:
     get:
       summary: Readings
@@ -280,12 +371,18 @@ paths:
                 items:
                   $ref: '#/components/schemas/ReadingBucket'
                 title: Response Readings Api Readings Get
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/alerts:
     get:
       summary: Alerts
@@ -315,12 +412,18 @@ paths:
                 items:
                   $ref: '#/components/schemas/Alert'
                 title: Response Alerts Api Alerts Get
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/alerts/{alert_id}/ack:
     post:
       summary: Acknowledge
@@ -343,12 +446,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Alert'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/shipments:
     get:
       summary: Shipments
@@ -363,6 +472,18 @@ paths:
                   $ref: '#/components/schemas/Shipment'
                 type: array
                 title: Response Shipments Api Shipments Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -382,14 +503,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Shipment'
-        '409':
-          description: Device already has an active shipment
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Device already has an active shipment
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -415,12 +543,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Shipment'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/shipments/{shipment_id}/shelf-life:
     get:
       summary: Shelf Life
@@ -443,12 +577,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ShelfLife'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/forecasts:
     get:
       summary: Forecasts
@@ -494,12 +634,18 @@ paths:
                 items:
                   $ref: '#/components/schemas/Forecast'
                 title: Response Forecasts Api Forecasts Get
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/products:
     get:
       summary: Products
@@ -514,6 +660,18 @@ paths:
                   $ref: '#/components/schemas/Product'
                 type: array
                 title: Response Products Api Products Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -533,12 +691,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Product'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -564,12 +728,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Product'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     put:
       summary: Update Product
       operationId: update_product_api_products__product_id__put
@@ -597,12 +767,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Product'
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete Product
       operationId: delete_product_api_products__product_id__delete
@@ -620,14 +796,21 @@ paths:
       responses:
         '204':
           description: Successful Response
-        '409':
-          description: Product is used by a shipment
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Product is used by a shipment
+          content: *id001
   /api/shipments/{shipment_id}/complete:
     patch:
       summary: Complete Shipment
@@ -650,14 +833,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Shipment'
-        '409':
-          description: Shipment is not active
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Shipment is not active
+          content: *id001
   /api/shipments/{shipment_id}/abort:
     patch:
       summary: Abort Shipment
@@ -680,14 +870,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Shipment'
-        '409':
-          description: Shipment is not active
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Shipment is not active
+          content: *id001
   /api/ingest:
     post:
       summary: Ingest
@@ -705,6 +902,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/IngestResult'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '200':
           description: OK
           content:
@@ -713,6 +922,7 @@ paths:
                 $ref: '#/components/schemas/IngestResult'
         '400':
           description: Invalid telemetry
+          content: *id001
       security:
       - APIKeyHeader: []
   /api/simulation:
@@ -729,6 +939,18 @@ paths:
                 - $ref: '#/components/schemas/Simulation'
                 - type: 'null'
                 title: Response Current Api Simulation Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -748,14 +970,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Simulation'
-        '409':
-          description: A simulation is already running
-        '422':
-          description: Validation Error
+        default:
+          description: Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/HTTPValidationError'
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: A simulation is already running
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -770,9 +999,337 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Simulation'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
+  /api/devices/{device_id}/packet-loss:
+    get:
+      summary: Daily
+      operationId: daily_api_devices__device_id__packet_loss_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      - name: day
+        in: query
+        required: true
+        schema:
+          type: string
+          format: date
+          title: Day
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PacketLoss'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/shipments/{shipment_id}/quality-checks:
+    get:
+      summary: Checks
+      operationId: checks_api_shipments__shipment_id__quality_checks_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/QualityCheck'
+                title: Response Checks Api Shipments  Shipment Id  Quality Checks
+                  Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Upload Before
+      operationId: upload_before_api_shipments__shipment_id__quality_checks_post
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QualityCheck'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+  /api/shipments/{shipment_id}/quality-checks/{check_id}/photo:
+    get:
+      summary: Photo
+      operationId: photo_api_shipments__shipment_id__quality_checks__check_id__photo_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      - name: check_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Check Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/shipments/{shipment_id}/photo-links:
+    post:
+      summary: Create Link
+      operationId: create_link_api_shipments__shipment_id__photo_links_post
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoLink'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/photo-links/{token}:
+    get:
+      summary: Public Link
+      operationId: public_link_api_public_photo_links__token__get
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Token
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicLink'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/photo-links/{token}/upload:
+    post:
+      summary: Upload After
+      operationId: upload_after_api_public_photo_links__token__upload_post
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Token
+      responses:
+        '204':
+          description: Successful Response
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+          image/webp:
+            schema:
+              type: string
+              format: binary
+  /api/shipments/{shipment_id}/report:
+    get:
+      summary: Report
+      operationId: report_api_shipments__shipment_id__report_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      - name: force
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Force
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     Alert:
@@ -953,6 +1510,27 @@ components:
       - label
       - link_type
       title: DeviceForm
+    Error:
+      properties:
+        code:
+          type: string
+          title: Code
+        message:
+          type: string
+          title: Message
+      type: object
+      required:
+      - code
+      - message
+      title: Error
+    ErrorResponse:
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+      type: object
+      required:
+      - error
+      title: ErrorResponse
     Event:
       properties:
         sim_s:
@@ -1001,15 +1579,6 @@ components:
       - predicted_c
       - model_version
       title: Forecast
-    HTTPValidationError:
-      properties:
-        detail:
-          items:
-            $ref: '#/components/schemas/ValidationError'
-          type: array
-          title: Detail
-      type: object
-      title: HTTPValidationError
     Health:
       properties:
         status:
@@ -1045,6 +1614,43 @@ components:
       - email
       - password
       title: Login
+    PacketLoss:
+      properties:
+        device_id:
+          type: string
+          format: uuid
+          title: Device Id
+        day:
+          type: string
+          format: date
+          title: Day
+        missing_packets:
+          type: integer
+          title: Missing Packets
+      type: object
+      required:
+      - device_id
+      - day
+      - missing_packets
+      title: PacketLoss
+    PhotoLink:
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+        token:
+          type: string
+          title: Token
+        url:
+          type: string
+          title: Url
+      type: object
+      required:
+      - expires_at
+      - token
+      - url
+      title: PhotoLink
     Product:
       properties:
         name:
@@ -1128,6 +1734,62 @@ components:
       - temp_max_c
       - shelf_life_ref_h
       title: ProductForm
+    PublicLink:
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          title: Expires At
+      type: object
+      required:
+      - expires_at
+      title: PublicLink
+    QualityCheck:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        stage:
+          type: string
+          enum:
+          - before
+          - after
+          title: Stage
+        freshness_class:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Freshness Class
+        confidence:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Confidence
+        low_confidence:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Low Confidence
+        model_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model Version
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - stage
+      - freshness_class
+      - confidence
+      - low_confidence
+      - model_version
+      - created_at
+      title: QualityCheck
     ReadingBucket:
       properties:
         ts:
@@ -1140,11 +1802,15 @@ components:
         count:
           type: integer
           title: Count
+        buffered:
+          type: boolean
+          title: Buffered
       type: object
       required:
       - ts
       - temp_c
       - count
+      - buffered
       title: ReadingBucket
     Register:
       properties:
@@ -1535,32 +2201,6 @@ components:
       - email
       - role
       title: User
-    ValidationError:
-      properties:
-        loc:
-          items:
-            anyOf:
-            - type: string
-            - type: integer
-          type: array
-          title: Location
-        msg:
-          type: string
-          title: Message
-        type:
-          type: string
-          title: Error Type
-        input:
-          title: Input
-        ctx:
-          type: object
-          title: Context
-      type: object
-      required:
-      - loc
-      - msg
-      - type
-      title: ValidationError
     Coordinates:
       additionalProperties: false
       properties:
@@ -1643,6 +2283,12 @@ components:
         buffered:
           title: Buffered
           type: boolean
+        sample_count:
+          default: 1
+          maximum: 65536
+          minimum: 1
+          title: Sample Count
+          type: integer
       required:
       - schema
       - device_id

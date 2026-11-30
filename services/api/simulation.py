@@ -176,8 +176,11 @@ def execute(run: Run, sink: Sink) -> None:
                 previous = current
             device.model.step(t, TICK_S)
             # Anchor the timeline so each payload carries the real current time.
-            payload = device.sample(t, datetime.now(timezone.utc) - timedelta(seconds=t), OFFLINE_S)
+            measured_at = datetime.now(timezone.utc)
+            payload = device.sample(t, measured_at - timedelta(seconds=t), OFFLINE_S)
             if payload is not None:
+                # An accelerated run can emit multiple samples within one wall-clock second.
+                payload["ts"] = measured_at.isoformat(timespec="microseconds").replace("+00:00", "Z")
                 sink.send(payload)
                 run.sent += 1
             t += TICK_S

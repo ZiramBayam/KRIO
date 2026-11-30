@@ -764,3 +764,9 @@ nav { display: flex; flex-direction: column; gap: 4px; }
 .forecast-legend i { width: 18px; border-top: 2.5px solid var(--color-primary); }
 .forecast-legend i.f30 { border-top: 2px dashed var(--color-warning); }
 .forecast-legend i.f60 { border-top: 2px dotted var(--color-text-secondary); }
+
+.shipment-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.shipment-photos figure { margin: 8px 0; }
+@media (max-width: 560px) {
+  .shipment-photos { grid-template-columns: 1fr; }
+}

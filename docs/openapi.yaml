@@ -43,6 +43,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+  /api/auth/register:
+    post:
+      summary: Register
+      description: Create a new tenant with its first ``owner`` account and sign it
+        in.
+      operationId: register_api_auth_register_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Register'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '409':
+          description: Email already registered
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
   /api/auth/logout:
     post:
       summary: Logout
@@ -81,6 +108,33 @@ paths:
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
+    post:
+      summary: Create Device
+      operationId: create_device_api_devices_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceForm'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegisteredDevice'
+        '409':
+          description: Device ID already registered
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
   /api/devices/{device_id}:
     get:
       summary: Device
@@ -103,6 +157,68 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Device'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Update Device
+      operationId: update_device_api_devices__device_id__put
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceForm'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '409':
+          description: Device ID already registered
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Delete Device
+      description: Delete a device that never sent data; devices with history are
+        kept for audit.
+      operationId: delete_device_api_devices__device_id__delete
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      responses:
+        '204':
+          description: Successful Response
+        '409':
+          description: Device has readings or shipments
         '422':
           description: Validation Error
           content:
@@ -250,6 +366,33 @@ paths:
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
+    post:
+      summary: Start Shipment
+      operationId: start_shipment_api_shipments_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentForm'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '409':
+          description: Device already has an active shipment
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
   /api/shipments/{shipment_id}:
     get:
       summary: Shipment
@@ -351,6 +494,194 @@ paths:
                 items:
                   $ref: '#/components/schemas/Forecast'
                 title: Response Forecasts Api Forecasts Get
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/products:
+    get:
+      summary: Products
+      operationId: products_api_products_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Product'
+                type: array
+                title: Response Products Api Products Get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+    post:
+      summary: Create Product
+      operationId: create_product_api_products_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductForm'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+  /api/products/{product_id}:
+    get:
+      summary: Product
+      operationId: product_api_products__product_id__get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: product_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Product Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    put:
+      summary: Update Product
+      operationId: update_product_api_products__product_id__put
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: product_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Product Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductForm'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+    delete:
+      summary: Delete Product
+      operationId: delete_product_api_products__product_id__delete
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: product_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Product Id
+      responses:
+        '204':
+          description: Successful Response
+        '409':
+          description: Product is used by a shipment
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/shipments/{shipment_id}/complete:
+    patch:
+      summary: Complete Shipment
+      operationId: complete_shipment_api_shipments__shipment_id__complete_patch
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '409':
+          description: Shipment is not active
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/shipments/{shipment_id}/abort:
+    patch:
+      summary: Abort Shipment
+      operationId: abort_shipment_api_shipments__shipment_id__abort_patch
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        '409':
+          description: Shipment is not active
         '422':
           description: Validation Error
           content:
@@ -583,6 +914,45 @@ components:
       - temp_max_c
       - status
       title: Device
+    DeviceForm:
+      properties:
+        device_id:
+          type: string
+          maxLength: 100
+          minLength: 1
+          pattern: ^[A-Za-z0-9._-]+$
+          title: Device Id
+        label:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Label
+        link_type:
+          type: string
+          enum:
+          - cellular
+          - lora
+          title: Link Type
+        static_lat:
+          anyOf:
+          - type: number
+            maximum: 90.0
+            minimum: -90.0
+          - type: 'null'
+          title: Static Lat
+        static_lon:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: -180.0
+          - type: 'null'
+          title: Static Lon
+      type: object
+      required:
+      - device_id
+      - label
+      - link_type
+      title: DeviceForm
     Event:
       properties:
         sim_s:
@@ -675,6 +1045,89 @@ components:
       - email
       - password
       title: Login
+    Product:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        temp_min_c:
+          type: number
+          maximum: 60.0
+          minimum: -60.0
+          title: Temp Min C
+        temp_max_c:
+          type: number
+          maximum: 60.0
+          minimum: -60.0
+          title: Temp Max C
+        shelf_life_ref_h:
+          type: number
+          maximum: 8760.0
+          exclusiveMinimum: 0.0
+          title: Shelf Life Ref H
+        ea_j_per_mol:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Ea J Per Mol
+          default: 60000.0
+        t_ref_k:
+          type: number
+          exclusiveMinimum: 0.0
+          title: T Ref K
+          default: 273.15
+        id:
+          type: string
+          format: uuid
+          title: Id
+      type: object
+      required:
+      - name
+      - temp_min_c
+      - temp_max_c
+      - shelf_life_ref_h
+      - id
+      title: Product
+    ProductForm:
+      properties:
+        name:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Name
+        temp_min_c:
+          type: number
+          maximum: 60.0
+          minimum: -60.0
+          title: Temp Min C
+        temp_max_c:
+          type: number
+          maximum: 60.0
+          minimum: -60.0
+          title: Temp Max C
+        shelf_life_ref_h:
+          type: number
+          maximum: 8760.0
+          exclusiveMinimum: 0.0
+          title: Shelf Life Ref H
+        ea_j_per_mol:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Ea J Per Mol
+          default: 60000.0
+        t_ref_k:
+          type: number
+          exclusiveMinimum: 0.0
+          title: T Ref K
+          default: 273.15
+      type: object
+      required:
+      - name
+      - temp_min_c
+      - temp_max_c
+      - shelf_life_ref_h
+      title: ProductForm
     ReadingBucket:
       properties:
         ts:
@@ -693,6 +1146,116 @@ components:
       - temp_c
       - count
       title: ReadingBucket
+    Register:
+      properties:
+        company:
+          type: string
+          maxLength: 120
+          minLength: 1
+          title: Company
+        email:
+          type: string
+          maxLength: 254
+          pattern: ^[^@\s]+@[^@\s]+\.[^@\s]+$
+          title: Email
+        password:
+          type: string
+          maxLength: 72
+          minLength: 8
+          title: Password
+      type: object
+      required:
+      - company
+      - email
+      - password
+      title: Register
+    RegisteredDevice:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        device_id:
+          type: string
+          title: Device Id
+        label:
+          type: string
+          title: Label
+        link_type:
+          type: string
+          enum:
+          - cellular
+          - lora
+          title: Link Type
+        last_seen_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Last Seen At
+        reading_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Reading At
+        temp_c:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Temp C
+        batt_v:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Batt V
+        rh_pct:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Rh Pct
+        rssi:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Rssi
+        temp_min_c:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Temp Min C
+        temp_max_c:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Temp Max C
+        status:
+          type: string
+          enum:
+          - online
+          - offline
+          title: Status
+        device_key:
+          type: string
+          title: Device Key
+          description: X-Device-Key the device sends to POST /api/ingest
+      type: object
+      required:
+      - id
+      - device_id
+      - label
+      - link_type
+      - last_seen_at
+      - reading_at
+      - temp_c
+      - batt_v
+      - rh_pct
+      - rssi
+      - temp_min_c
+      - temp_max_c
+      - status
+      - device_key
+      title: RegisteredDevice
     Session:
       properties:
         access_token:
@@ -812,6 +1375,39 @@ components:
       - temp_min_c
       - temp_max_c
       title: Shipment
+    ShipmentForm:
+      properties:
+        device_id:
+          type: string
+          format: uuid
+          title: Device Id
+        product_id:
+          type: string
+          format: uuid
+          title: Product Id
+        origin:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Origin
+        destination:
+          type: string
+          maxLength: 160
+          minLength: 1
+          title: Destination
+        handler_name:
+          anyOf:
+          - type: string
+            maxLength: 120
+          - type: 'null'
+          title: Handler Name
+      type: object
+      required:
+      - device_id
+      - product_id
+      - origin
+      - destination
+      title: ShipmentForm
     Simulation:
       properties:
         id:

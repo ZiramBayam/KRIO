@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from services.alerting.scanner import forecast_model, scan
 from services.shelflife.repository import refresh_active
 
-from . import auth, dashboard, forecasts, shelflife, simulation, telemetry
+from . import auth, dashboard, forecasts, manage, shelflife, simulation, telemetry
 from .db import transaction
 
 load_dotenv()
@@ -110,7 +110,7 @@ app.add_middleware(
         if origin.strip()
     ],
     allow_credentials=True,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type", "X-Device-Key"],
 )
 
@@ -138,6 +138,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(shelflife.router, prefix="/api")
 app.include_router(forecasts.router, prefix="/api")
+app.include_router(manage.router, prefix="/api")
 app.include_router(telemetry.router, prefix="/api")
 app.include_router(simulation.router, prefix="/api")
 

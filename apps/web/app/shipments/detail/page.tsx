@@ -9,6 +9,7 @@ import { Icon } from "@/components/Icon";
 import { RouteLine } from "@/components/RouteLine";
 import { ShelfLifePanel } from "@/components/ShelfLifePanel";
 import { StatusBadge } from "@/components/StatusBadge";
+import { ForecastFacts, ForecastLegend, useForecasts, withForecasts } from "@/components/ForecastPanel";
 import { TempChart } from "@/components/TempChart";
 import { BackendPendingNotice } from "@/components/BackendPendingNotice";
 import { HeroBanner } from "@/components/HeroBanner";
@@ -46,7 +47,11 @@ function Detail() {
   const alerts = usePoll(() => api<Alert[]>("/alerts?status=all"), 10000);
   const mine = (alerts.data ?? []).filter((a) => a.shipment_id === id).sort((a, b) => Date.parse(b.raised_at) - Date.parse(a.raised_at));
   const critical = mine.filter((a) => a.severity === "critical" && !a.resolved_at);
-  const points = (readings.data ?? []).map((r) => ({ x: new Date(r.ts).getTime(), temp_c: r.temp_c }));
+  const active = s ? isActiveShipment(s) : false;
+  const rangeStart = s ? Math.max(Date.parse(s.started_at), Date.now() - RANGES[range].hours * 3600_000) : null;
+  const forecasts = useForecasts(active ? s?.device_id : undefined, rangeStart);
+  const measured = (readings.data ?? []).map((r) => ({ x: new Date(r.ts).getTime(), temp_c: r.temp_c }));
+  const points = active ? withForecasts(measured, forecasts.data) : measured;
   const durationMinutes = s ? Math.max(0, Math.floor((new Date(s.ended_at ?? Date.now()).getTime() - Date.parse(s.started_at)) / 60000)) : 0;
 
   return <>
@@ -81,10 +86,15 @@ function Detail() {
         <div className="panel" style={{ background: "var(--color-surface)" }}>
           {readings.error && <div className="note note-error" role="alert">{readings.error}</div>}
           {!readings.data && !readings.error && <div className="skeleton" />}
-          {readings.data && !readings.error && points.length === 0 && <div className="note">Belum ada pembacaan suhu dalam rentang ini.</div>}
-          {points.length > 0 && <TempChart points={points} min={s.temp_min_c} max={s.temp_max_c} xLabel="jam" formatX={(x) => range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x))} />}
+          {readings.data && !readings.error && measured.length === 0 && <div className="note">Belum ada pembacaan suhu dalam rentang ini.</div>}
+          {measured.length > 0 && <TempChart points={points} min={s.temp_min_c} max={s.temp_max_c} xLabel="jam" formatX={(x) => range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x))} />}
+          {measured.length > 0 && active && <ForecastLegend />}
         </div>
       </div>
+      {active && <div className="card">
+        <div className="card-head"><div><h2>Prediksi suhu</h2><p className="muted">Model memperkirakan suhu 30 dan 60 menit ke depan dari pembacaan terbaru.</p></div></div>
+        <div className="panel"><ForecastFacts rows={forecasts.data} min={s.temp_min_c} max={s.temp_max_c} /></div>
+      </div>}
       <ShelfLifePanel shipment={s} />
       <div className="card"><div className="card-head"><h2>Linimasa pengiriman</h2></div>
         <div className="panel" style={{ background: "var(--color-surface)", padding: 0 }}>

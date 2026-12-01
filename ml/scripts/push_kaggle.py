@@ -33,6 +33,8 @@ class Job:
     notebook: str
     gpu: bool = False
     kernel_sources: tuple[str, ...] = ()
+    datasets: tuple[str, ...] = ()
+    """Dataset Kaggle publik yang selalu dilampirkan."""
 
 
 JOBS: dict[str, Job] = {
@@ -47,6 +49,50 @@ JOBS: dict[str, Job] = {
     "train-cv": Job("07_train_cv.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)),
     "diagnose-cv": Job(
         "09_diagnose_cv.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes", "train-cv")
+    ),
+    "explore-features": Job(
+        "10_explore_features.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)
+    ),
+    "mbbe": Job("11_mbbe.ipynb", gpu=True, kernel_sources=("prepare-fish-eyes",)),
+    "prepare-multisource": Job("12_prepare_multisource.ipynb", gpu=True),
+    "multisource": Job(
+        "13_multisource.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
+    "external-model": Job(
+        "14_external_model.ipynb", kernel_sources=("prepare-fish-eyes", "merge-dafif")
+    ),
+    "optimize-eye": Job(
+        "15_optimize_eye.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
+    "binary-study": Job(
+        "16_binary_study.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
+    "replicate": Job(
+        "17_replicate.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "prepare-multisource"),
+        datasets=("atcharachumpol/freshness-fish-dataset",),
+    ),
+    "extract-more": Job(
+        "18_extract_more.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
+    "combine": Job(
+        "19_combine.ipynb",
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "binary-study", "extract-more"),
+    ),
+    "final-model": Job(
+        "20_model_final.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
     ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
@@ -100,7 +146,7 @@ def kernel_metadata(
         "is_private": "true",
         "enable_gpu": str(job.gpu if gpu is None else gpu).lower(),
         "enable_internet": "true",
-        "dataset_sources": list(datasets),
+        "dataset_sources": list(job.datasets) + list(datasets),
         "kernel_sources": [f"{username}/krio-{source}" for source in sources],
         "competition_sources": [],
     }

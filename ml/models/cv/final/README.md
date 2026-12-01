@@ -53,6 +53,27 @@ pip install -r ml/requirements.txt Pillow
 python3 -m ml.scripts.predict_eye --model /lokasi/cv-eye-v3.onnx foto.jpg folder_foto/
 ```
 
+## Uji pada dataset baru
+
+Kedua model diuji pada foto mata yang tidak pernah dilihat keduanya: dataset Kaggle `abdullah525/fish-freshness-new-dataset` (Apache-2.0), folder `eye-fresh` dan `eye-non-fresh`, ikan Indonesia, 640x640. Dari 814 gambar asli (431 segar, 383 tidak segar): 235 foto kelompok `valid` dan `test`, ditambah satu salinan per gambar asli dari kelompok `train` (berkas `train` tiga kali lipat karena augmentasi). Tidak ada foto yang sama dengan Dataset C atau MFED (Dataset D belum diperiksa), dan satu gambar tidak pernah punya dua label.
+
+Label hanya berupa nama folder. Dataset itu tidak menjelaskan cara pelabelannya, jadi label belum terverifikasi dengan uji organoleptik. Model warna HSV yang belajar dari kelompok `train` dataset itu mencapai macro-F1 0,67 pada `valid` dan `test`, jadi labelnya konsisten dan dapat dipelajari, tetapi sebagian foto berlabel tidak segar tampak jernih.
+
+| Model | Akurasi | Macro-F1 | AUC | Tidak segar tertangkap |
+|---|---|---|---|---|
+| cv-eye-v2 | 43,4% | 0,429 | 0,406 | 57% |
+| **cv-eye-v3** | 50,5% | **0,485** | 0,493 | 35% |
+| Tebak mayoritas | 52,9% | 0,346 | - | - |
+
+Selisih macro-F1 v3 terhadap v2 adalah +0,055 (selang 95%: 0,022 sampai 0,088; foto dianggap saling bebas). Keduanya **tidak lebih baik daripada menebak**: akurasi di bawah tebak mayoritas, dan AUC v2 di bawah 0,5 (peluangnya terbalik). Pada dataset baru ini v3 sedikit lebih baik daripada v2, tetapi tidak berguna.
+
+Menjalankan perbandingan pada foto berlabel sendiri:
+
+```bash
+python3 -m ml.scripts.compare_models --model v2=cv-eye-v2.onnx --model v3=cv-eye-v3.onnx \
+    --data folder_foto --fresh segar --spoiled tidak_segar --out hasil.csv
+```
+
 ## Versi sebelumnya: cv-eye-v2
 
 `cv-eye-v2` (notebook `20_model_final.ipynb`, berkas `cv-eye-v2*.json` di folder ini) memakai resep yang sama tetapi dilatih juga dengan Dataset C gelombang 2-3. Hasil ujian utamanya tercatat di `cv-eye-v2.json`: akurasi 66,5%, macro-F1 0,540, akurasi seimbang 0,554, 21% foto tidak segar tertangkap. Berkas ONNX-nya tidak ada di repositori.

@@ -48,6 +48,9 @@ class ModelFinalTest(unittest.TestCase):
         photo = Image.new("RGB", (50, 40))
         spoiled = final.FinalFreshnessModel("x", Session(0.9)).classify(photo)
         self.assertEqual((spoiled["freshness_class"], spoiled["low_confidence"]), ("tidak_segar", False))
+        self.assertEqual(spoiled["model_version"], "cv-eye-v3")
+        older = final.FinalFreshnessModel("x", Session(0.9), version="cv-eye-v2").classify(photo)
+        self.assertEqual(older["model_version"], "cv-eye-v2")
         unsure = final.FinalFreshnessModel("x", Session(0.4)).classify(photo)
         self.assertEqual((unsure["freshness_class"], unsure["confidence"], unsure["low_confidence"]),
                          ("segar", 0.6, True))
@@ -60,7 +63,7 @@ class BerkasModelTest(unittest.TestCase):
         head, card = json.loads(raw), json.loads((folder / "cv-eye-v2.json").read_text(encoding="utf-8"))
         self.assertEqual(hashlib.sha256(raw).hexdigest(), card["head_sha256"])
         self.assertEqual({len(head[k]) for k in ("mean", "scale", "coefficient")}, {1024})
-        self.assertEqual((card["model_version"], card["threshold"]), (final.MODEL_VERSION, final.THRESHOLD))
+        self.assertEqual((card["model_version"], card["threshold"]), ("cv-eye-v2", final.THRESHOLD))
 
 
 if __name__ == "__main__":

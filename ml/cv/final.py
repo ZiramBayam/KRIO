@@ -1,15 +1,18 @@
-"""Model final kesegaran ikan dari foto close-up mata: `cv-eye-v2`.
+"""Model final kesegaran ikan dari foto close-up mata: `cv-eye-v3`.
 
 ConvNeXt-Base pretrained (dibekukan) + regresi logistik pada area mata.
 Dua kelas: `segar` dan `tidak_segar`. Pengaturan di bawah ditetapkan dari
 optimasi area mata (radius, data latih, kekuatan regularisasi) sebelum uji
-akhir. Dilatih lewat `ml/notebooks/20_model_final.ipynb`.
+akhir. `cv-eye-v3` dilatih dengan MFED + mata Dataset D lewat
+`ml/notebooks/21_model_final_v3.ipynb` dan menggantikan `cv-eye-v2`
+(`20_model_final.ipynb`, dilatih juga dengan Dataset C). Pipeline kedua versi
+sama; hanya foto latihnya yang berbeda.
 
 Pemakaian setelah berkas ONNX diunduh:
 
     from ml.cv.final import FinalFreshnessModel
 
-    hasil = FinalFreshnessModel("cv-eye-v2.onnx").classify(PIL.Image.open(foto_mata))
+    hasil = FinalFreshnessModel("cv-eye-v3.onnx").classify(PIL.Image.open(foto_mata))
 
 Hasil adalah perkiraan, bukan penentu keamanan pangan. Lihat
 `ml/models/cv/final/README.md`.
@@ -24,7 +27,7 @@ from PIL import Image, ImageOps
 from ml.cv.preprocess import INPUT_SIZE
 from ml.cv.views import _circle
 
-MODEL_VERSION = "cv-eye-v2"
+MODEL_VERSION = "cv-eye-v3"
 BACKBONE = "convnext_base.fb_in22k_ft_in1k"
 RADIUS = 0.36
 """Radius lingkaran area mata, relatif terhadap sisi gambar."""
@@ -59,7 +62,7 @@ def head_probability(features: np.ndarray, head: dict) -> np.ndarray:
     return 1.0 / (1.0 + np.exp(-score))
 
 
-def describe(probability: float) -> dict:
+def describe(probability: float, version: str = MODEL_VERSION) -> dict:
     """Keluaran dengan kolom yang sama seperti `ml.cv.predict.FreshnessModel`."""
     spoiled = probability >= THRESHOLD
     confidence = float(probability if spoiled else 1.0 - probability)
@@ -67,7 +70,7 @@ def describe(probability: float) -> dict:
         "freshness_class": CLASSES[int(spoiled)],
         "confidence": round(confidence, 4),
         "low_confidence": confidence < LOW_CONFIDENCE,
-        "model_version": MODEL_VERSION,
+        "model_version": version,
         "probability_not_fresh": round(float(probability), 4),
     }
 
@@ -75,7 +78,8 @@ def describe(probability: float) -> dict:
 class FinalFreshnessModel:
     """Inferensi dari berkas ONNX lengkap. Butuh `onnxruntime`."""
 
-    def __init__(self, onnx_path: str | Path, session=None) -> None:
+    def __init__(self, onnx_path: str | Path, session=None, version: str = MODEL_VERSION) -> None:
+        self.version = version
         if session is None:
             import onnxruntime
 
@@ -85,4 +89,4 @@ class FinalFreshnessModel:
     def classify(self, eye_image: Image.Image) -> dict:
         batch = to_input(eye_image)[None]
         probability = self.session.run(None, {self.session.get_inputs()[0].name: batch})[0]
-        return describe(float(np.asarray(probability).reshape(-1)[0]))
+        return describe(float(np.asarray(probability).reshape(-1)[0]), self.version)

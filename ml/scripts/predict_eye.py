@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tebak kesegaran dari foto close-up mata ikan memakai model final.
 
-    python3 -m ml.scripts.predict_eye --model cv-eye-v2.onnx foto1.jpg folder_foto/
+    python3 -m ml.scripts.predict_eye --model cv-eye-v3.onnx foto1.jpg folder_foto/
 
 Foto harus close-up satu mata dengan mata di tengah bingkai. Butuh onnxruntime.
 """
@@ -29,7 +29,7 @@ def collect(inputs: list[Path]) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", type=Path, required=True, help="berkas cv-eye-v2.onnx")
+    parser.add_argument("--model", type=Path, required=True, help="berkas cv-eye-v3.onnx")
     parser.add_argument("images", type=Path, nargs="+", help="foto atau folder foto")
     args = parser.parse_args()
     model = FinalFreshnessModel(args.model)

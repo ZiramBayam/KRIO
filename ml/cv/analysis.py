@@ -13,14 +13,16 @@ import pandas as pd
 from ml.cv.report import table
 
 PUBLISHED = (
-    ("Prasetyo dkk., 2022 (MB-BE, MobileNetV1 + bottleneck)", "tidak terbaca", "63,21%",
+    ("Prasetyo dkk., 2022 (MB-BE)", 24, "60/20/20, sesi tidak disebut dipisah", "60,02% uji (63,21% validasi)",
      "https://doi.org/10.1016/j.inpa.2022.01.002"),
-    ("Hoang dkk., 2025 (fitur buatan tangan + LightGBM)", "acak 80/20 per gambar", "77,56%",
-     "https://arxiv.org/abs/2510.17145"),
-    ("Hoang dkk., 2025 (Swin-Tiny + ensemble)", "64/16/20, tanpa pemisahan sesi disebut", "85,99%",
-     "https://arxiv.org/abs/2510.24814"),
-    ("Zare Kordkheili dkk., 2026 (Inception-v3 + SVM)", "60/20/20", "81,21%",
+    ("Prasetyo dkk., 2022 (ResNet50, makalah yang sama)", 24, "60/20/20, sesi tidak disebut dipisah", "78,82% uji",
+     "https://doi.org/10.1016/j.inpa.2022.01.002"),
+    ("Zare Kordkheili dkk., 2026 (Inception-v3 + SVM)", 24, "60/20/20, sesi tidak disebut dipisah", "81,21%",
      "https://doi.org/10.22092/ijfs.2026.135404"),
+    ("Hoang dkk., 2025 (fitur buatan tangan + LightGBM)", 3, "acak 80/20", "77,56%",
+     "https://arxiv.org/abs/2510.17145"),
+    ("Hoang dkk., 2025 (Swin-Tiny + ensemble)", 3, "64/16/20, sesi tidak disebut dipisah", "85,99%",
+     "https://arxiv.org/abs/2510.24814"),
 )
 
 
@@ -95,12 +97,12 @@ def explanation(manifest: pd.DataFrame, reports: Path) -> list[str]:
         "### Pembanding dari literatur",
         "",
         *table(
-            ["Studi pada Dataset C", "Pembagian data", "Akurasi dilaporkan"],
-            [[f"[{name}]({url})", split, score] for name, split, score, url in PUBLISHED],
+            ["Studi pada Dataset C", "Kelas", "Pembagian data", "Akurasi dilaporkan"],
+            [[f"[{name}]({url})", classes, split, score] for name, classes, split, score, url in PUBLISHED],
         ),
         "",
-        "Pada studi yang pembagian datanya terbaca, gambar dibagi tanpa memisahkan sesi pemotretan, "
-        "sehingga angkanya sebanding dengan kontrol nomor 1, bukan dengan uji lintas sesi di laporan ini. "
-        "Tidak ditemukan studi yang menguji lintas sesi.",
+        "Angka 24 kelas (8 spesies x 3 tingkat kesegaran) tidak sebanding dengan angka 3 kelas. Tidak ada "
+        "studi yang menyebut memisahkan sesi pemotretan, sehingga angka 3 kelasnya lebih sebanding dengan "
+        "kontrol nomor 1 daripada dengan uji lintas sesi di laporan ini.",
         "",
     ]

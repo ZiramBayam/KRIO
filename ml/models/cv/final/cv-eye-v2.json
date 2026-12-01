@@ -1,0 +1,180 @@
+{
+  "model_version": "cv-eye-v2",
+  "status": "final: model yang dipilih; belum diaktifkan di layanan",
+  "architecture": "convnext_base.fb_in22k_ft_in1k (dibekukan) + regresi logistik",
+  "classes": [
+    "segar",
+    "tidak_segar"
+  ],
+  "input": {
+    "size": 224,
+    "range": "0-1",
+    "layout": "NCHW RGB",
+    "eye_radius": 0.36,
+    "note": "foto close-up mata, mata di tengah; masking dan normalisasi ada di dalam model"
+  },
+  "threshold": 0.5,
+  "logistic_c": 0.01,
+  "train_git_ref": "47ce616df89970175a66bcaac255eeedb61942d4",
+  "train_counts": {
+    "MFED": 4052,
+    "C": 3915,
+    "D": 2503
+  },
+  "datasets": {
+    "C": {
+      "doi": "10.17632/xzyx7pbr3w.1",
+      "license": "CC BY 4.0"
+    },
+    "D": {
+      "doi": "10.17632/vx4ptwk3pb.1",
+      "license": "CC BY 4.0"
+    },
+    "MFED": {
+      "doi": "10.17632/67nmx3mhwh.2",
+      "license": "CC BY 4.0"
+    }
+  },
+  "backbone_license": "apache-2.0 (timm/convnext_base.fb_in22k_ft_in1k)",
+  "onnx_file": "cv-eye-v2.onnx",
+  "onnx_bytes": 350529277,
+  "onnx_sha256": "19f78ae0a007562f452ee745aaa9b5c7449f19b95014b243fc89e516bea9dc15",
+  "head_sha256": "f1146a8cbc91365a63c2532117c663496bb01dfecc257831d1f447b54abfb552",
+  "onnx_max_probability_difference": 2.190493825660056e-06,
+  "final_test": "Dataset C periode 1, satu kali",
+  "results": {
+    "cv-eye-v2": {
+      "n": 475,
+      "accuracy": 0.6652631578947369,
+      "macro_f1": 0.539821229458753,
+      "balanced_accuracy": 0.5538690476190476,
+      "auc": 0.6703968253968255,
+      "precision": [
+        0.6912,
+        0.5075
+      ],
+      "recall": [
+        0.8952,
+        0.2125
+      ],
+      "f1": [
+        0.7801,
+        0.2996
+      ],
+      "confusion": [
+        [
+          282,
+          33
+        ],
+        [
+          126,
+          34
+        ]
+      ]
+    },
+    "tebak mayoritas data latih": {
+      "accuracy": 0.6631578947368421,
+      "macro_f1": 0.3987341772151899
+    },
+    "tebak mayoritas data uji": {
+      "accuracy": 0.6631578947368421,
+      "macro_f1": 0.3987341772151899
+    },
+    "warna HSV": {
+      "n": 475,
+      "accuracy": 0.6484210526315789,
+      "macro_f1": 0.5744846342418504,
+      "balanced_accuracy": 0.5734623015873016,
+      "auc": 0.607797619047619,
+      "precision": [
+        0.7067,
+        0.4701
+      ],
+      "recall": [
+        0.8032,
+        0.3438
+      ],
+      "f1": [
+        0.7519,
+        0.3971
+      ],
+      "confusion": [
+        [
+          253,
+          62
+        ],
+        [
+          105,
+          55
+        ]
+      ]
+    },
+    "cv-eye-v2, rata-rata 10 foto": {
+      "photos": 10,
+      "balanced_accuracy": 0.505,
+      "accuracy": 0.67,
+      "macro_f1": 0.41070259330542275
+    }
+  },
+  "results_per_species": {
+    "Chanos chanos": {
+      "n": 234,
+      "accuracy": 0.6965811965811965,
+      "macro_f1": 0.5954415954415955,
+      "balanced_accuracy": 0.5982954545454545,
+      "auc": 0.7323051948051948,
+      "precision": [
+        0.7107,
+        0.6216
+      ],
+      "recall": [
+        0.9091,
+        0.2875
+      ],
+      "f1": [
+        0.7977,
+        0.3932
+      ],
+      "confusion": [
+        [
+          140,
+          14
+        ],
+        [
+          57,
+          23
+        ]
+      ]
+    },
+    "Oreochromis niloticus": {
+      "n": 241,
+      "accuracy": 0.6348547717842323,
+      "macro_f1": 0.48172043010752685,
+      "balanced_accuracy": 0.5097437888198758,
+      "auc": 0.618167701863354,
+      "precision": [
+        0.673,
+        0.3667
+      ],
+      "recall": [
+        0.882,
+        0.1375
+      ],
+      "f1": [
+        0.7634,
+        0.2
+      ],
+      "confusion": [
+        [
+          142,
+          19
+        ],
+        [
+          69,
+          11
+        ]
+      ]
+    }
+  },
+  "meaning": "Perkiraan kesegaran dari foto mata; bukan penentu keamanan pangan."
+}

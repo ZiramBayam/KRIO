@@ -1,53 +1,62 @@
-# Model final: cv-eye-v2
+# Model final: cv-eye-v3
 
-**Ini model kesegaran ikan yang dipilih untuk proyek.** Statusnya: final, **belum diaktifkan di layanan**. Layanan masih membaca `ml/models/cv/metadata.json` (cv-eye-v1) dan tidak terpengaruh oleh folder ini.
+**Ini model kesegaran ikan yang dipilih untuk proyek. Ia menggantikan `cv-eye-v2`.** Statusnya: final, **belum diaktifkan di layanan**. Layanan masih membaca `ml/models/cv/metadata.json` (cv-eye-v1) dan tidak terpengaruh oleh folder ini.
 
 | Hal | Isi |
 |---|---|
 | Arsitektur | ConvNeXt-Base pretrained (dibekukan) + regresi logistik |
 | Masukan | foto close-up satu mata; hanya lingkaran radius 0,36 di tengah yang dibaca |
 | Keluaran | peluang `tidak_segar`; 0,5 ke atas berarti tidak segar |
-| Dilatih pada | Dataset C periode 2-3 (3.915), MFED (4.052), mata Dataset D (2.503) |
+| Dilatih pada | MFED (4.052) dan mata Dataset D (2.503). **Dataset C tidak dipakai melatih.** |
 | Yang dilatih | 1.025 angka regresi logistik; ConvNeXt tidak dilatih ulang |
-| Notebook pelatihan | [`ml/notebooks/20_model_final.ipynb`](../../../notebooks/20_model_final.ipynb) |
+| Notebook pelatihan | [`ml/notebooks/21_model_final_v3.ipynb`](../../../notebooks/21_model_final_v3.ipynb) |
 
-## Hasil uji akhir
+## Mengapa data latihnya diganti
 
-Dataset C periode 1 (475 foto: 315 segar, 160 tidak segar), dijalankan satu kali dengan pengaturan yang ditetapkan sebelumnya.
+Pada percobaan yang membandingkan susunan data latih dengan foto ujian yang sama (gelombang 2 dan 3 Dataset C, hari ganjil dan genap Dataset D, separuh MFED), menambahkan Dataset C menurunkan skor. Rata-rata macro-F1: MFED + D 0,727; C + MFED + D (susunan cv-eye-v2) 0,684.
 
-| Model | Akurasi | Macro-F1 | Akurasi seimbang | AUC |
-|---|---|---|---|---|
-| **cv-eye-v2** | 66,5% | 0,540 | 0,554 | 0,670 |
-| Warna HSV + regresi logistik | 64,8% | 0,574 | 0,573 | 0,608 |
-| Tebak mayoritas | 66,3% | 0,399 | 0,500 | - |
-| cv-eye-v2, rata-rata 10 foto | 67,0% | 0,411 | 0,505 | - |
+## Hasil uji
 
-| Kenyataan | Ditebak segar | Ditebak tidak segar |
+Dataset C seluruhnya belum pernah dilihat cv-eye-v3. Ambang 0,5, ditetapkan sebelum ujian.
+
+| Ujian | Foto | Akurasi | Macro-F1 | Akurasi seimbang | Tebak mayoritas (akurasi / macro-F1) |
+|---|---|---|---|---|---|
+| **C gelombang 1 (ujian utama)** | 475 | 62,5% | **0,467** | 0,501 | 66,3% / 0,399 |
+| C gelombang 2 (tambahan) | 954 | 71,2% | 0,628 | 0,624 | 66,0% / 0,398 |
+| C gelombang 3 (tambahan) | 2.961 | 62,3% | 0,577 | 0,593 | 72,2% / 0,419 |
+| Ketiganya digabung | 4.390 | 64,3% | 0,580 | - | 70,3% / - |
+
+Pada ujian utama (gelombang 1), cv-eye-v2 mendapat 66,5% / macro-F1 0,540, **lebih tinggi daripada cv-eye-v3**. Hanya gelombang 1 yang dapat dibandingkan langsung, karena cv-eye-v2 belajar dari gelombang 2 dan 3. Gelombang 1 hanya berisi 2 spesies dan 12 kelompok spesies-tanggal, jadi selisihnya belum tentu menetap. Gelombang 2 dan 3 ikut menjadi dasar memilih MFED + D sehingga kurang bersih. Model warna HSV yang belajar dari data yang sama mendapat macro-F1 0,412, 0,377, dan 0,412 pada ketiga gelombang.
+
+Gelombang 1 sudah dipakai menguji cv-eye-v2, sehingga ini pengujian kedua pada data yang sama. cv-eye-v3 satu-satunya kandidat baru yang diuji di sana dan tidak ada yang diubah setelah hasilnya terlihat.
+
+| Gelombang 1 | Ditebak segar | Ditebak tidak segar |
 |---|---|---|
-| Segar (315) | 282 | 33 |
-| Tidak segar (160) | 126 | 34 |
+| Segar (315) | 278 | 37 |
+| Tidak segar (160) | 141 | 19 |
 
 ## Batasan
 
-- **Hanya 21% foto tidak segar yang tertangkap** pada uji akhir.
-- Macro-F1 **di bawah baseline warna** dan akurasinya setara menebak mayoritas. Model ini tidak boleh dipakai menentukan keamanan pangan.
-- Rata-rata peluang naik mengikuti kesegaran (sangat segar 0,14; segar 0,28; tidak segar 0,31), tetapi sebagian besar tetap di bawah ambang. Ambang tidak diubah setelah melihat hasil.
-- Pada uji di dalam Dataset D (hari atau spesies yang tidak dilatih) konfigurasi yang sama mencapai akurasi 77-84% dan macro-F1 0,74-0,81, dengan kamera dan tempat yang sama dengan data latihnya.
-- Periode 1 pernah dilihat model awal `cv-eye-v1` dan ikut pembagian acak pada replikasi Swin-Tiny; pengaturan model ini tidak dipilih memakainya.
+- Hanya **12% foto tidak segar yang tertangkap** pada ujian utama (43% pada ketiga gelombang digabung).
+- Pada gelombang 1 akurasi dan akurasi seimbang tidak melampaui menebak mayoritas; macro-F1 di atasnya.
+- Rata-rata 10 foto menaikkan macro-F1 pada gelombang 2 (0,687) dan 3 (0,650), tetapi tidak pada gelombang 1 (0,400).
+- Skor pada uji di dalam Dataset D (hari atau jenis ikan baru) jauh lebih tinggi, sekitar 0,8, tetapi itu dari pemotretan yang sama dengan data latihnya. Dataset D dan MFED seluruhnya dipakai melatih, sehingga tidak bisa menguji model ini.
 - Label berasal dari lama simpan; label Dataset D memakai uji organoleptik pada ikan lain.
-- Belum diuji pada foto pengguna.
+- Belum diuji pada foto pengguna. Model ini tidak boleh dipakai menentukan keamanan pangan.
 
 ## Memakai model
 
-Berkas `cv-eye-v2.onnx` (350.529.277 byte) melebihi batas ukuran GitHub, jadi tidak ada di repositori. Berkas itu dihasilkan notebook di atas (keluaran run Kaggle). SHA-256 tercatat di `cv-eye-v2.json`. `cv-eye-v2-head.json` berisi rata-rata, sebaran, dan bobot regresi logistik.
+Berkas `cv-eye-v3.onnx` (350.529.277 byte) melebihi batas ukuran GitHub, jadi tidak ada di repositori. Berkas itu dihasilkan notebook di atas (keluaran run Kaggle). SHA-256 tercatat di `cv-eye-v3.json`. `cv-eye-v3-head.json` berisi rata-rata, sebaran, dan bobot regresi logistik.
 
 ```bash
 pip install -r ml/requirements.txt Pillow
-python3 -m ml.scripts.predict_eye --model /lokasi/cv-eye-v2.onnx foto.jpg folder_foto/
+python3 -m ml.scripts.predict_eye --model /lokasi/cv-eye-v3.onnx foto.jpg folder_foto/
 ```
 
-Pra-proses berpengaruh: pada foto asli yang diperkecil dengan cara berbeda dari saat pelatihan, 463 dari 475 tebakan sama (akurasi 64,8%, macro-F1 0,508). Di laptop pengembang, satu foto diproses sekitar 0,1 detik di CPU.
+## Versi sebelumnya: cv-eye-v2
+
+`cv-eye-v2` (notebook `20_model_final.ipynb`, berkas `cv-eye-v2*.json` di folder ini) memakai resep yang sama tetapi dilatih juga dengan Dataset C gelombang 2-3. Hasil ujian utamanya tercatat di `cv-eye-v2.json`: akurasi 66,5%, macro-F1 0,540, akurasi seimbang 0,554, 21% foto tidak segar tertangkap. Berkas ONNX-nya tidak ada di repositori.
 
 ## Sumber
 
-Dataset C (doi:10.17632/xzyx7pbr3w.1), Dataset D (doi:10.17632/vx4ptwk3pb.1), dan MFED (doi:10.17632/67nmx3mhwh.2), ketiganya CC BY 4.0. Bobot ConvNeXt-Base dari `timm/convnext_base.fb_in22k_ft_in1k` (Apache-2.0).
+Dataset C (doi:10.17632/xzyx7pbr3w.1, hanya untuk uji), Dataset D (doi:10.17632/vx4ptwk3pb.1), dan MFED (doi:10.17632/67nmx3mhwh.2), ketiganya CC BY 4.0. Bobot ConvNeXt-Base dari `timm/convnext_base.fb_in22k_ft_in1k` (Apache-2.0).

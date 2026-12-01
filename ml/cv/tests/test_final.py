@@ -1,4 +1,7 @@
+import hashlib
+import json
 import unittest
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -48,6 +51,16 @@ class ModelFinalTest(unittest.TestCase):
         unsure = final.FinalFreshnessModel("x", Session(0.4)).classify(photo)
         self.assertEqual((unsure["freshness_class"], unsure["confidence"], unsure["low_confidence"]),
                          ("segar", 0.6, True))
+
+
+class BerkasModelTest(unittest.TestCase):
+    def test_kepala_yang_disimpan_cocok_dengan_kartu_model(self):
+        folder = Path(__file__).resolve().parents[2] / "models" / "cv" / "final"
+        raw = (folder / "cv-eye-v2-head.json").read_bytes()
+        head, card = json.loads(raw), json.loads((folder / "cv-eye-v2.json").read_text(encoding="utf-8"))
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), card["head_sha256"])
+        self.assertEqual({len(head[k]) for k in ("mean", "scale", "coefficient")}, {1024})
+        self.assertEqual((card["model_version"], card["threshold"]), (final.MODEL_VERSION, final.THRESHOLD))
 
 
 if __name__ == "__main__":

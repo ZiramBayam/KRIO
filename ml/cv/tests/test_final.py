@@ -59,11 +59,13 @@ class ModelFinalTest(unittest.TestCase):
 class BerkasModelTest(unittest.TestCase):
     def test_kepala_yang_disimpan_cocok_dengan_kartu_model(self):
         folder = Path(__file__).resolve().parents[2] / "models" / "cv" / "final"
-        raw = (folder / "cv-eye-v2-head.json").read_bytes()
-        head, card = json.loads(raw), json.loads((folder / "cv-eye-v2.json").read_text(encoding="utf-8"))
-        self.assertEqual(hashlib.sha256(raw).hexdigest(), card["head_sha256"])
-        self.assertEqual({len(head[k]) for k in ("mean", "scale", "coefficient")}, {1024})
-        self.assertEqual((card["model_version"], card["threshold"]), ("cv-eye-v2", final.THRESHOLD))
+        for version in ("cv-eye-v2", "cv-eye-v3"):
+            raw = (folder / f"{version}-head.json").read_bytes()
+            head, card = json.loads(raw), json.loads((folder / f"{version}.json").read_text(encoding="utf-8"))
+            self.assertEqual(hashlib.sha256(raw).hexdigest(), card["head_sha256"])
+            self.assertEqual({len(head[k]) for k in ("mean", "scale", "coefficient")}, {1024})
+            self.assertEqual((card["model_version"], card["threshold"]), (version, final.THRESHOLD))
+        self.assertEqual(final.MODEL_VERSION, "cv-eye-v3")
 
 
 if __name__ == "__main__":

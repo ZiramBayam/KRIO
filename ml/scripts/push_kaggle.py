@@ -115,6 +115,29 @@ JOBS: dict[str, Job] = {
             "combine-c", "evaluate-new",
         ),
     ),
+    "extract-c1": Job(
+        "25_extract_c1.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
+    "evaluate-all-sets": Job(
+        "26_evaluate_all_sets.ipynb",
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "binary-study", "extract-more",
+            "combine-c", "evaluate-new", "extract-c1",
+        ),
+    ),
+    "stored-sets": Job(
+        "27_stored_sets.ipynb",
+        gpu=True,
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "train-cv", "mbbe",
+            *(f"train-mnv2-{seed}" for seed in (42, 43, 44)), *(f"train-effb0-{seed}" for seed in (42, 43, 44)),
+        ),
+    ),
+    "external-sets": Job(
+        "28_external_sets.ipynb", kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource")
+    ),
     "external-new": Job(
         "24_external_new.ipynb", datasets=("abdullah525/fish-freshness-new-dataset",)
     ),

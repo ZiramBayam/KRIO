@@ -112,6 +112,14 @@ def save(folder: Path, key: str, features: np.ndarray) -> None:
     print("fitur", folder.name, key, features.shape, flush=True)
 
 
+def feature_jobs(group: str) -> dict:
+    """Semua jenis ciri studi sebelumnya yang dihitung dari foto mata apa adanya."""
+    todo = {"hsv": lambda p: baselines.features_for(p)}
+    todo.update({key: (lambda p, n=name: extract(n, p, "penuh")) for key, name in BACKBONES.items()})
+    todo.update(jobs(group))
+    return todo
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", type=Path, required=True)
@@ -144,10 +152,7 @@ def main() -> int:
                 save(folder / group, f"{short}-mata36", extract(name, paths[group], lambda i: eye_view(i, 0.36)))
     # Semua jenis ciri studi sebelumnya untuk dataset baru.
     target = folder / "eye_NEW"
-    todo = {"hsv": lambda p: baselines.features_for(p)}
-    todo.update({key: (lambda p, n=name: extract(n, p, "penuh")) for key, name in BACKBONES.items()})
-    todo.update(jobs("eye_NEW"))
-    for key, run in todo.items():
+    for key, run in feature_jobs("eye_NEW").items():
         if (target / f"{key}.npy").exists():
             continue
         try:

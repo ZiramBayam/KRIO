@@ -91,7 +91,7 @@ def frozen_sweep(merged: pd.DataFrame, folds: dict, fish_count: int, record: Rec
                    training=training, **evaluate(joined, y, folds, appended, training))
 
 
-def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args, new=None) -> None:
+def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args, predict: dict | None = None) -> None:
     import timm
     import torch
     from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
@@ -219,12 +219,12 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args, ne
                      "optimizer": optimizer.state_dict(), "scaler": scaler.state_dict(),
                      "epoch": epoch + 1, "history": history, "lowest": lowest}, folder / "last.pt")
                 print(strategy, scenario, history[-1], flush=True)
-            if new is not None:
-                folder_new = args.output / "new_predictions"
-                folder_new.mkdir(parents=True, exist_ok=True)
-                new_check = DataLoader(Eyes(new, mean, std, False), batch_size=96, num_workers=4)
-                new_logits, _ = train.predict_logits(model, new_check, "cuda")
-                np.save(folder_new / f"{strategy}_{scenario}".replace(" ", "_"), new_logits)
+            for label, table in (predict or {}).items():
+                folder_out = args.output / f"{label}_predictions"
+                folder_out.mkdir(parents=True, exist_ok=True)
+                other = DataLoader(Eyes(table, mean, std, False), batch_size=96, num_workers=4)
+                other_logits, _ = train.predict_logits(model, other, "cuda")
+                np.save(folder_out / f"{strategy}_{scenario}".replace(" ", "_"), other_logits)
             smooth = binary_scores(*train.predict_logits(average, check, "cuda"))
             scores[scenario] = history[-1]["balanced_accuracy"]
             record.add(stage=2, method=strategy, scenario=scenario, radius=radius, colour=colour,
@@ -247,6 +247,7 @@ def main() -> int:
     parser.add_argument("--epochs", type=int, default=6)
     parser.add_argument("--finetune-only", action="store_true", help="lewati sapuan ciri beku; pakai konfigurasi terpilih")
     parser.add_argument("--new", action="store_true", help="juga tebak dataset mata baru (Kaggle dataset terlampir)")
+    parser.add_argument("--c1", action="store_true", help="juga tebak foto mata Dataset C periode 1")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     previous = sorted(args.inputs.rglob("optimize_eye.json"))
@@ -276,7 +277,13 @@ def main() -> int:
             (r for r in record.rows if r["stage"] == 1 and r["method"] == SWEEP_BACKBONE),
             key=lambda r: r["selection"],
         )
-    finetune(merged, folds, len(fish), chosen, record, args, new)
+    predict = {"new": new} if new is not None else {}
+    if args.c1:
+        every = dataset.load_fish_eyes(args.inputs, args.workdir)
+        first = every[every["period"] == 1].reset_index(drop=True)
+        first[["path"]].assign(y=binary_targets(first["target"]), target=0).to_csv(args.output / "c1_manifest.csv", index=False)
+        predict["c1"] = first[["path"]].assign(target=0)
+    finetune(merged, folds, len(fish), chosen, record, args, predict)
     return 0
 
 

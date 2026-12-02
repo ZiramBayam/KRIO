@@ -99,6 +99,25 @@ JOBS: dict[str, Job] = {
         gpu=True,
         kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
     ),
+    "evaluate-new": Job(
+        "22_evaluate_new.ipynb",
+        gpu=True,
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "train-cv", "mbbe",
+            *(f"train-mnv2-{seed}" for seed in (42, 43, 44)), *(f"train-effb0-{seed}" for seed in (42, 43, 44)),
+        ),
+        datasets=("abdullah525/fish-freshness-new-dataset",),
+    ),
+    "evaluate-new-fit": Job(
+        "23_evaluate_new_fit.ipynb",
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "binary-study", "extract-more",
+            "combine-c", "evaluate-new",
+        ),
+    ),
+    "external-new": Job(
+        "24_external_new.ipynb", datasets=("abdullah525/fish-freshness-new-dataset",)
+    ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
         gpu=False,

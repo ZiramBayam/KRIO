@@ -30,7 +30,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from ml.cv import dataset, newset, organoleptic, replication, splits
+from ml.cv import dataset, newset, organoleptic, replication, splits, testsets
 from ml.cv.protocols import CROSS_SESSION, protocols
 
 SWIN = "swin_tiny_patch4_window7_224.ms_in1k"
@@ -154,7 +154,7 @@ def read(path: str, transform):
         return transform(v2.functional.pil_to_tensor(image.convert("RGB")))
 
 
-def train_swin(frame: pd.DataFrame, fit, validation, score, head: str, slug: str, args) -> tuple[np.ndarray, list]:
+def train_swin(frame: pd.DataFrame, fit, validation, score, head: str, slug: str, args) -> tuple:
     import timm
     import torch
     from torch import nn
@@ -207,7 +207,11 @@ def train_swin(frame: pd.DataFrame, fit, validation, score, head: str, slug: str
         new_loader = DataLoader(Photos(rows, False, args.new), batch_size=128, num_workers=4)
         new_logits, _ = train.predict_logits(model, new_loader, "cuda")
         new_probability = torch.tensor(new_logits).softmax(1).numpy()
-    return torch.tensor(logits).softmax(1).numpy(), history, new_probability
+    others = {}
+    for name, table in (getattr(args, "sets", None) or {}).items():
+        loader_others = DataLoader(Photos(np.arange(len(table)), False, table), batch_size=128, num_workers=4)
+        others[name] = torch.tensor(train.predict_logits(model, loader_others, "cuda")[0]).softmax(1).numpy()[:, 2]
+    return torch.tensor(logits).softmax(1).numpy(), history, new_probability, others
 
 
 def swin_run(frame, fit, validation, score, head, part, scenario, fold, record, args) -> None:
@@ -215,12 +219,14 @@ def swin_run(frame, fit, validation, score, head, part, scenario, fold, record, 
         return
     y = frame["target"].to_numpy()
     slug = f"{part}_{scenario}_{fold}_{head}".replace(" ", "_")
-    probability, history, new_probability = train_swin(
+    probability, history, new_probability, others = train_swin(
         frame, replication.undersample(fit, y), validation, score, head, slug, args)
     folder = args.output / "predictions"
     folder.mkdir(exist_ok=True)
     if new_probability is not None:
         np.save(folder / f"{slug}_new.npy", new_probability)
+    if others:
+        np.savez_compressed(folder / f"{slug}_sets.npz", **others)
     np.savez_compressed(folder / f"{slug}.npz", index=score, probability=probability, target=y[score])
     source = frame["source"].to_numpy()[score]
     per_source = {name: summarize(probability[source == name], y[score][source == name])
@@ -400,12 +406,16 @@ def main() -> int:
     parser.add_argument("--workdir", type=Path, default=Path("/tmp/cv"))
     parser.add_argument("--part", action="append", choices=("ordernet", "rusan", "jujur"))
     parser.add_argument("--new", action="store_true", help="juga tebak dataset mata baru (Kaggle dataset terlampir)")
+    parser.add_argument("--sets", action="store_true", help="juga tebak foto mata C periode 1, C periode 2-3, D, dan MFED")
     args = parser.parse_args()
     parts = args.part or ("rusan", "ordernet", "jujur")
     args.output.mkdir(parents=True, exist_ok=True)
     args.new = newset.load_new(args.inputs).assign(target=0) if args.new else None
     if args.new is not None:
         args.new.to_csv(args.output / "new_manifest.csv", index=False)
+    args.sets = testsets.eye_test_sets(args.inputs, args.workdir) if args.sets else None
+    if args.sets:
+        pd.concat([f.assign(set=n) for n, f in args.sets.items()]).to_csv(args.output / "sets_manifest.csv", index=False)
     previous = sorted(args.inputs.rglob("replicate.json"))
     record = Recorder(args.output / "replicate.json", json.loads(previous[0].read_text()) if previous else [])
 

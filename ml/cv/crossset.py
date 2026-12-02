@@ -12,7 +12,8 @@ import pandas as pd
 from ml.cv import compare
 
 TESTS = ("C periode 1", "C periode 2-3", "D", "MFED", "Baru")
-SOURCE_TEST = {"C": "C periode 2-3", "D": "D", "MFED": "MFED"}
+SOURCE_TEST = {"C": "C periode 2-3", "C1": "C periode 1", "D": "D", "MFED": "MFED"}
+"""Token data latih -> ujian yang terhalang. "C1" berarti sebagian foto periode 1 ikut melatih."""
 LOW, HIGH = 0.15, 0.85
 """Model yang menebak "tidak segar" di bawah LOW atau di atas HIGH pada satu ujian dianggap menebak satu kelas."""
 KEYS = ["model", "family", "data_latih"]

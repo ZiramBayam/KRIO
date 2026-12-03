@@ -7,12 +7,20 @@ import { usePoll } from "@/lib/usePoll";
 
 type Point = { x: number; temp_c: number | null; buffered?: boolean; f30?: number | null; f60?: number | null };
 
+const MAX_FORECAST_SPAN_MS = 7 * 24 * 3600_000 - 60_000;
+
 /** Forecasts for one device issued since `fromMs`, refreshed with the chart. */
 export function useForecasts(deviceId: string | undefined, fromMs: number | null) {
   return usePoll(
     () => {
       if (!deviceId || fromMs == null) return Promise.resolve<Forecast[]>([]);
-      const q = new URLSearchParams({ device_id: deviceId, from: new Date(fromMs).toISOString() });
+      const now = Date.now();
+      const clampedFrom = Math.min(now - 60_000, Math.max(fromMs, now - MAX_FORECAST_SPAN_MS));
+      const q = new URLSearchParams({
+        device_id: deviceId,
+        from: new Date(clampedFrom).toISOString(),
+        to: new Date(now).toISOString(),
+      });
       return api<Forecast[]>(`/forecasts?${q}`);
     },
     10000,

@@ -91,6 +91,17 @@ def writer(user: Authenticated) -> User:
 Writer = Annotated[User, Depends(writer)]
 
 
+def owner(user: Authenticated) -> User:
+    if user.role != "owner":
+        raise HTTPException(403, "Only the owner can manage users")
+    return user
+
+
+Owner = Annotated[User, Depends(owner)]
+
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
 @router.post("/login")
 def login(form: Login, request: Request, response: Response) -> Session:
     with transaction() as cur:
@@ -124,7 +135,7 @@ def issue_session(user: User, request: Request, response: Response) -> Session:
 
 class Register(BaseModel):
     company: str = Field(min_length=1, max_length=120)
-    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    email: str = Field(pattern=EMAIL_PATTERN, max_length=254)
     password: str = Field(min_length=8, max_length=72)
 
 

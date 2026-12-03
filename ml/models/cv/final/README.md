@@ -1,6 +1,6 @@
 # Model final: cv-eye-v4
 
-**Ini model kesegaran ikan yang dipilih untuk proyek. Ia menggantikan `cv-eye-v3`.** Statusnya: final, **belum diaktifkan di layanan**. Layanan masih membaca `ml/models/cv/metadata.json` (cv-eye-v1) dan tidak terpengaruh oleh folder ini.
+**Ini model kesegaran ikan yang dipilih untuk proyek. Ia menggantikan `cv-eye-v3`.** Statusnya: final dan **aktif di layanan** sebagai indikasi dengan batasan (lihat bagian Batasan), bukan penentu keamanan pangan. Layanan memuat berkas ONNX dari `KRIO_FRESHNESS_MODEL` (bawaan `$KRIO_DATA_DIR/models/cv-eye-v4.onnx`) dan hanya memakainya jika SHA-256 berkas sama dengan `cv-eye-v4.json`. Jika berkas tidak ada atau tidak cocok, foto tetap disimpan tanpa klasifikasi.
 
 | Hal | Isi |
 |---|---|
@@ -81,7 +81,7 @@ Satu foto memakan sekitar 0,17 detik di CPU laptop.
 
 ## Model sebelumnya: cv-eye-v3
 
-**Model ini dulu dipilih sebagai final dan menggantikan `cv-eye-v2`. Sekarang ia digantikan `cv-eye-v4`.** Layanan masih membaca `ml/models/cv/metadata.json` (cv-eye-v1) dan tidak terpengaruh oleh folder ini.
+**Model ini dulu dipilih sebagai final dan menggantikan `cv-eye-v2`. Sekarang ia digantikan `cv-eye-v4`.** Layanan tidak memakai model ini.
 
 | Hal | Isi |
 |---|---|

@@ -17,6 +17,11 @@ NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 npm run dev
 Buka http://localhost:3000. `KRIO_CORS_ORIGINS` di API harus memuat
 `http://localhost:3000`.
 
+## Variabel lingkungan
+
+- `NEXT_PUBLIC_API_BASE` — alamat dasar API saat pengembangan lokal (mis. `http://127.0.0.1:8000`). Kosongkan untuk build produksi di origin yang sama.
+- `NEXT_PUBLIC_DEMO_MODE` — set ke `"true"` hanya untuk lingkungan demo jika ingin mengisi otomatis kolom email `admin@demo.com` di halaman masuk. Secara bawaan kolom email dikosongkan.
+
 ## Build produksi
 
 `npm run build` menghasilkan `out/`. Di VPS demo, Caddy menyajikan `out/` dan

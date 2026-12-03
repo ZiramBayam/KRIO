@@ -3,8 +3,8 @@
 import gsap from "gsap";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Device, Shipment } from "@/lib/api";
-import { ago, batteryPct, deviceStatus, link, numId, temp, type Status } from "@/lib/format";
+import type { Alert, Device, Shipment } from "@/lib/api";
+import { ago, batteryPct, conditionStatus, deviceStatus, link, numId, temp, type Status } from "@/lib/format";
 
 type FilterKey = "all" | "critical" | "warning" | "safe";
 
@@ -17,10 +17,29 @@ export function sheetThemeFor(status: Status, idx: number): FleetSheetTheme {
   return idx % 2 === 0 ? "mint" : "ocean";
 }
 
-export function sortDevicesByPriority(devices: Device[]): Device[] {
+function statusForFleetDevice(
+  device: Device,
+  activeShipmentsByDevice?: Map<string, Shipment>,
+  alerts: Alert[] = [],
+): Status {
+  const activeShipment = activeShipmentsByDevice?.get(device.id);
+  if (activeShipment) {
+    const cond = conditionStatus(activeShipment, { alerts, device });
+    if (cond) return cond;
+  }
+  return deviceStatus(device);
+}
+
+export function sortDevicesByPriority(
+  devices: Device[],
+  activeShipmentsByDevice?: Map<string, Shipment>,
+  alerts: Alert[] = [],
+): Device[] {
   const rank: Record<Status, number> = { critical: 0, warning: 1, offline: 2, safe: 3 };
   return [...devices].sort((a, b) => {
-    const diff = rank[deviceStatus(a)] - rank[deviceStatus(b)];
+    const diff =
+      rank[statusForFleetDevice(a, activeShipmentsByDevice, alerts)] -
+      rank[statusForFleetDevice(b, activeShipmentsByDevice, alerts)];
     if (diff !== 0) return diff;
     return a.label.localeCompare(b.label, "id");
   });
@@ -29,6 +48,7 @@ export function sortDevicesByPriority(devices: Device[]): Device[] {
 export function FolderFleetStack({
   devices,
   activeShipmentsByDevice,
+  alerts = [],
   now,
   onOpenDossier,
   onAddDevice,
@@ -36,6 +56,7 @@ export function FolderFleetStack({
 }: {
   devices: Device[];
   activeShipmentsByDevice: Map<string, Shipment>;
+  alerts?: Alert[];
   now: number;
   onOpenDossier: (deviceId: string) => void;
   onAddDevice: () => void;
@@ -58,31 +79,42 @@ export function FolderFleetStack({
     safe: null,
   });
 
-  const sorted = useMemo(() => sortDevicesByPriority(devices), [devices]);
+  const sorted = useMemo(
+    () => sortDevicesByPriority(devices, activeShipmentsByDevice, alerts),
+    [devices, activeShipmentsByDevice, alerts],
+  );
+
+  const statusByDevice = useMemo(() => {
+    const map = new Map<string, Status>();
+    for (const d of sorted) {
+      map.set(d.id, statusForFleetDevice(d, activeShipmentsByDevice, alerts));
+    }
+    return map;
+  }, [sorted, activeShipmentsByDevice, alerts]);
 
   const counts = useMemo(() => {
     let critical = 0;
     let warning = 0;
     let safe = 0;
     for (const d of sorted) {
-      const s = deviceStatus(d);
+      const s = statusByDevice.get(d.id) ?? deviceStatus(d);
       if (s === "critical") critical += 1;
       else if (s === "warning") warning += 1;
       else safe += 1;
     }
     return { all: sorted.length, critical, warning, safe };
-  }, [sorted]);
+  }, [sorted, statusByDevice]);
 
   const filtered = useMemo(() => {
     if (filter === "all") return sorted;
     if (filter === "safe") {
       return sorted.filter((d) => {
-        const s = deviceStatus(d);
+        const s = statusByDevice.get(d.id) ?? deviceStatus(d);
         return s === "safe" || s === "offline";
       });
     }
-    return sorted.filter((d) => deviceStatus(d) === filter);
-  }, [sorted, filter]);
+    return sorted.filter((d) => (statusByDevice.get(d.id) ?? deviceStatus(d)) === filter);
+  }, [sorted, filter, statusByDevice]);
 
   const pageSize = 4;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -348,7 +380,7 @@ export function FolderFleetStack({
             </div>
           ) : (
             visibleSlice.map((device, idx) => {
-              const status = deviceStatus(device);
+              const status = statusByDevice.get(device.id) ?? deviceStatus(device);
               const theme = sheetThemeFor(status, idx);
               const shipment = activeShipmentsByDevice.get(device.id);
               const batt = batteryPct(device.batt_v);

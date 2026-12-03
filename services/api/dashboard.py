@@ -166,6 +166,7 @@ class Shipment(BaseModel):
     product_name: str
     origin: str
     destination: str
+    handler_name: str | None
     status: str
     started_at: datetime
     ended_at: datetime | None
@@ -175,7 +176,7 @@ class Shipment(BaseModel):
 
 SHIPMENTS_QUERY = """
 SELECT s.id, s.device_id, d.label AS device_label, s.product_id, p.name AS product_name,
-       s.origin, s.destination, s.status, s.started_at, s.ended_at, p.temp_min_c, p.temp_max_c
+       s.origin, s.destination, s.handler_name, s.status, s.started_at, s.ended_at, p.temp_min_c, p.temp_max_c
 FROM shipments s
 JOIN devices d ON d.id = s.device_id AND d.tenant_id = s.tenant_id
 JOIN products p ON p.id = s.product_id AND p.tenant_id = s.tenant_id

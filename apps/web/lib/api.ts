@@ -18,8 +18,8 @@ export type Device = {
 };
 export type Shipment = {
   id: string; device_id: string; device_label: string; product_id: string; product_name: string;
-  origin: string; destination: string; status: string; started_at: string; ended_at: string | null;
-  temp_min_c: number; temp_max_c: number;
+  origin: string; destination: string; handler_name: string | null; status: string;
+  started_at: string; ended_at: string | null; temp_min_c: number; temp_max_c: number;
 };
 export type Reading = { ts: string; temp_c: number; count: number; buffered: boolean };
 export type Product = {
@@ -113,6 +113,40 @@ export function apiUrl(path: string) {
   return `${BASE}/api${path}`;
 }
 
+const EXPIRED_KEY = "krio.session_expired";
+const NEXT_KEY = "krio.login_next";
+
+export function isSafeInternalPath(path: string | null | undefined): path is string {
+  if (!path || typeof path !== "string") return false;
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return false;
+  if (path.includes("://")) return false;
+  const clean = path.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  if (clean === "/login") return false;
+  return true;
+}
+
+export function takeSessionExpiredFlag(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const expired = sessionStorage.getItem(EXPIRED_KEY) === "1";
+    if (expired) sessionStorage.removeItem(EXPIRED_KEY);
+    return expired;
+  } catch {
+    return false;
+  }
+}
+
+export function takeLoginReturnPath(): string {
+  if (typeof window === "undefined") return "/dashboard/";
+  try {
+    const saved = sessionStorage.getItem(NEXT_KEY);
+    sessionStorage.removeItem(NEXT_KEY);
+    return isSafeInternalPath(saved) ? saved : "/dashboard/";
+  } catch {
+    return "/dashboard/";
+  }
+}
+
 export async function apiResponse(path: string, init: RequestInit = {}): Promise<Response> {
   let res: Response;
   try {
@@ -130,6 +164,13 @@ export async function apiResponse(path: string, init: RequestInit = {}): Promise
   }
   if (res.status === 401 && init.credentials !== "omit") {
     forget();
+    try {
+      sessionStorage.setItem(EXPIRED_KEY, "1");
+      const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      if (isSafeInternalPath(current)) {
+        sessionStorage.setItem(NEXT_KEY, current);
+      }
+    } catch { /* storage unavailable */ }
     window.location.assign("/login/");
     throw new ApiError(401, "Sesi berakhir. Silakan masuk lagi.");
   }

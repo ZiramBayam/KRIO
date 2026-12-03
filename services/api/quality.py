@@ -1,12 +1,15 @@
 """Tenant-scoped shipment photos and single-use public upload links."""
 
 import hashlib
+import json
 import logging
+import os
 import secrets
 from contextlib import ExitStack
 from datetime import datetime
 from functools import lru_cache
 from io import BytesIO
+from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -63,13 +66,43 @@ def shipment_exists(cur, shipment_id, tenant_id, *, active=False):
         raise HTTPException(409, "The before photo requires an active shipment")
 
 
+MODEL_CARD = Path(__file__).resolve().parents[2] / "ml/models/cv/final/cv-eye-v4.json"
+
+
+def model_path() -> Path:
+    """Where the cv-eye-v4 ONNX file lives. It is 343 MB, so it is not in git."""
+    default = Path(os.getenv("KRIO_DATA_DIR", Path.home() / ".local/share/krio")) / "models/cv-eye-v4.onnx"
+    return Path(os.getenv("KRIO_FRESHNESS_MODEL", default))
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 @lru_cache(maxsize=1)
 def freshness_model():
-    from ml.cv.predict import FreshnessModel, ModelNotAccepted
+    """cv-eye-v4 (F8), or None so photos are still stored without a class.
 
+    The model is only loaded when its hash matches the model card, so a
+    truncated or different file never classifies user photos.
+    """
+    path = model_path()
+    if not path.is_file():
+        logger.warning("Freshness inference unavailable: %s not found", path)
+        return None
     try:
-        return FreshnessModel()
-    except (ModelNotAccepted, ImportError, OSError, ValueError) as exc:
+        card = json.loads(MODEL_CARD.read_text(encoding="utf-8"))
+        if file_sha256(path) != card["onnx_sha256"]:
+            logger.warning("Freshness inference unavailable: %s does not match the model card", path)
+            return None
+        from ml.cv.final_v4 import FinalFreshnessModel
+
+        return FinalFreshnessModel(path, version=card["model_version"])
+    except (ImportError, OSError, ValueError, KeyError) as exc:
         logger.warning("Freshness inference unavailable (%s)", type(exc).__name__)
         return None
 

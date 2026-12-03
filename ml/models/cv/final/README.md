@@ -37,6 +37,7 @@ Matriks kebingungan, histogram peluang, dan foto uji lengkap dengan label benar 
 - ringkasan: [`cv-eye-v4-ringkasan.png`](cv-eye-v4-ringkasan.png)
 - contoh foto (bingkai hijau = benar, merah = salah; lingkaran putus-putus = area yang dibaca model): folder [`cv-eye-v4-contoh/`](cv-eye-v4-contoh/), yaitu `C_gelombang_1`, `D`, `MFED`, dan `dataset_baru`, masing-masing `_acak` (48 foto acak) dan `_salah` (48 foto yang ditebak salah)
 - tebakan setiap foto (7.844 baris): [`cv-eye-v4-predictions.csv`](cv-eye-v4-predictions.csv)
+- log eksekusi asli notebook di Kaggle (jumlah foto, selisih ONNX, waktu, SHA-256): [`cv-eye-v4-log-pelatihan.txt`](cv-eye-v4-log-pelatihan.txt)
 - galeri lengkap semua foto tiga dataset utama (zip, tidak ada di git karena besar) adalah keluaran notebook di Kaggle.
 
 ## Batasan

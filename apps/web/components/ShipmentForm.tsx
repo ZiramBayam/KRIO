@@ -3,9 +3,12 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { hasLocation } from "@/components/mapMarker";
 import { RouteLine } from "@/components/RouteLine";
+import { RouteLocationPicker } from "@/components/RouteLocationPicker";
 import { api, ApiError, type Device, type Product, type Shipment } from "@/lib/api";
 import { isActiveShipment } from "@/lib/format";
+import { haversineKm, saveShipmentRoute, type GeoPoint } from "@/lib/geocode";
 
 export interface ShipmentFormProps {
   devices: Device[];
@@ -31,6 +34,8 @@ export function ShipmentForm({
   const [productId, setProductId] = useState("");
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
+  const [originPoint, setOriginPoint] = useState<GeoPoint | null>(null);
+  const [destinationPoint, setDestinationPoint] = useState<GeoPoint | null>(null);
   const [handlerName, setHandlerName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -64,6 +69,21 @@ export function ShipmentForm({
     [devices, activeDeviceIds],
   );
 
+  const selectedDevice = useMemo(
+    () => devices.find((d) => d.id === deviceId) ?? null,
+    [devices, deviceId],
+  );
+
+  const devicePoint = useMemo(() => {
+    if (!selectedDevice || !hasLocation(selectedDevice)) return null;
+    return { lat: selectedDevice.lat, lon: selectedDevice.lon, label: selectedDevice.label };
+  }, [selectedDevice]);
+
+  const routeDistanceKm = useMemo(() => {
+    if (!originPoint || !destinationPoint) return null;
+    return haversineKm(originPoint, destinationPoint);
+  }, [originPoint, destinationPoint]);
+
   useEffect(() => {
     if (!deviceId || activeDeviceIds.has(deviceId) || !devices.some((d) => d.id === deviceId)) {
       setDeviceId(availableDevices[0]?.id ?? "");
@@ -90,7 +110,7 @@ export function ShipmentForm({
     const cleanHandler = handlerName.trim();
 
     if (!deviceId || !productId || !cleanOrigin || !cleanDestination) {
-      setError("Lengkapi perangkat boks pendingin, produk, kota asal, dan kota tujuan.");
+      setError("Lengkapi perangkat boks pendingin, produk, lokasi asal, dan lokasi tujuan.");
       return;
     }
 
@@ -107,6 +127,13 @@ export function ShipmentForm({
           handler_name: cleanHandler || null,
         }),
       });
+      if (originPoint || destinationPoint) {
+        saveShipmentRoute(created.id, {
+          origin: originPoint ? { ...originPoint, label: cleanOrigin } : undefined,
+          destination: destinationPoint ? { ...destinationPoint, label: cleanDestination } : undefined,
+          distanceKm: routeDistanceKm,
+        });
+      }
       onCreated(created);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -126,7 +153,7 @@ export function ShipmentForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} style={{ display: "grid", gap: 12 }} aria-busy={busy}>
+    <form onSubmit={handleSubmit} style={{ display: "grid", gap: 14 }} aria-busy={busy}>
       <p className="muted" style={{ fontSize: 13 }}>
         Rentang suhu produk menjadi batas peringatan selama pengiriman berjalan.
       </p>
@@ -149,112 +176,100 @@ export function ShipmentForm({
         </div>
       )}
 
-      <div className="field-group" style={{ marginBottom: 0 }}>
-        <label htmlFor="shipment-form-device">Perangkat boks pendingin</label>
-        {missingDevices ? (
-          <div className="note-box">
-            <div>
-              <b>Belum ada boks. Daftarkan boks dulu</b>
-              <span>Tambahkan minimal satu boks pendingin agar suhu pengiriman bisa dipantau.</span>
+      <div className="shipment-form-pair">
+        <div className="field-group" style={{ marginBottom: 0 }}>
+          <label htmlFor="shipment-form-device">Perangkat boks pendingin</label>
+          {missingDevices ? (
+            <div className="note-box">
+              <div>
+                <b>Belum ada boks. Daftarkan boks dulu</b>
+                <span>Tambahkan minimal satu boks pendingin agar suhu pengiriman bisa dipantau.</span>
+              </div>
+              <Link href="/perangkat/" className="btn-ghost is-sm" style={{ flexShrink: 0, minHeight: 44 }} onClick={onCancel}>
+                <span>Daftarkan boks</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
             </div>
-            <Link href="/perangkat/" className="btn-ghost is-sm" style={{ flexShrink: 0, minHeight: 44 }} onClick={onCancel}>
-              <span>Daftarkan boks</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-        ) : (
-          <select
-            id="shipment-form-device"
-            name="device_id"
-            className="field-input"
-            required
-            autoFocus
-            value={deviceId}
-            disabled={loading || Boolean(loadError) || allDevicesBusy}
-            onChange={(e) => setDeviceId(e.target.value)}
-          >
-            <option value="" disabled>
-              Pilih perangkat
-            </option>
-            {devices.map((d) => {
-              const inUse = activeDeviceIds.has(d.id);
-              return (
-                <option key={d.id} value={d.id} disabled={inUse}>
-                  {inUse ? `${d.label} (${d.device_id}) — sedang dipakai pengiriman lain` : `${d.label} (${d.device_id})`}
-                </option>
-              );
-            })}
-          </select>
-        )}
-      </div>
-
-      <div className="field-group" style={{ marginBottom: 0 }}>
-        <label htmlFor="shipment-form-product">Produk</label>
-        {missingProducts ? (
-          <div className="note-box">
-            <div>
-              <b>Belum ada produk. Tambah produk dulu</b>
-              <span>Batas suhu ideal diambil dari profil produk yang Anda daftarkan.</span>
-            </div>
-            <Link href="/produk/" className="btn-ghost is-sm" style={{ flexShrink: 0, minHeight: 44 }} onClick={onCancel}>
-              <span>Tambah produk</span>
-              <ArrowRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-        ) : (
-          <select
-            id="shipment-form-product"
-            name="product_id"
-            className="field-input"
-            required
-            value={productId}
-            disabled={loading || Boolean(loadError)}
-            onChange={(e) => setProductId(e.target.value)}
-          >
-            <option value="" disabled>
-              Pilih produk
-            </option>
-            {products.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (ideal {p.temp_min_c} hingga {p.temp_max_c} °C)
+          ) : (
+            <select
+              id="shipment-form-device"
+              name="device_id"
+              className="field-input"
+              required
+              autoFocus
+              value={deviceId}
+              disabled={loading || Boolean(loadError) || allDevicesBusy}
+              onChange={(e) => setDeviceId(e.target.value)}
+            >
+              <option value="" disabled>
+                Pilih perangkat
               </option>
-            ))}
-          </select>
-        )}
+              {devices.map((d) => {
+                const inUse = activeDeviceIds.has(d.id);
+                return (
+                  <option key={d.id} value={d.id} disabled={inUse}>
+                    {inUse ? `${d.label} (${d.device_id}), sedang dipakai pengiriman lain` : `${d.label} (${d.device_id})`}
+                  </option>
+                );
+              })}
+            </select>
+          )}
+        </div>
+
+        <div className="field-group" style={{ marginBottom: 0 }}>
+          <label htmlFor="shipment-form-product">Produk</label>
+          {missingProducts ? (
+            <div className="note-box">
+              <div>
+                <b>Belum ada produk. Tambah produk dulu</b>
+                <span>Batas suhu ideal diambil dari profil produk yang Anda daftarkan.</span>
+              </div>
+              <Link href="/produk/" className="btn-ghost is-sm" style={{ flexShrink: 0, minHeight: 44 }} onClick={onCancel}>
+                <span>Tambah produk</span>
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          ) : (
+            <select
+              id="shipment-form-product"
+              name="product_id"
+              className="field-input"
+              required
+              value={productId}
+              disabled={loading || Boolean(loadError)}
+              onChange={(e) => setProductId(e.target.value)}
+            >
+              <option value="" disabled>
+                Pilih produk
+              </option>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} (ideal {p.temp_min_c} hingga {p.temp_max_c} °C)
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
 
-      <div className="field-group" style={{ marginBottom: 0 }}>
-        <label htmlFor="shipment-form-origin">Kota asal</label>
-        <input
-          id="shipment-form-origin"
-          name="origin"
-          className="field-input"
-          required
-          maxLength={160}
-          placeholder="Misal: Cilacap"
-          value={origin}
-          onChange={(e) => setOrigin(e.target.value)}
-        />
-      </div>
-
-      <div className="field-group" style={{ marginBottom: 0 }}>
-        <label htmlFor="shipment-form-destination">Kota tujuan</label>
-        <input
-          id="shipment-form-destination"
-          name="destination"
-          className="field-input"
-          required
-          maxLength={160}
-          placeholder="Misal: Muara Baru"
-          value={destination}
-          onChange={(e) => setDestination(e.target.value)}
-        />
-      </div>
+      <RouteLocationPicker
+        origin={origin}
+        destination={destination}
+        originPoint={originPoint}
+        destinationPoint={destinationPoint}
+        onOriginChange={setOrigin}
+        onDestinationChange={setDestination}
+        onOriginPointChange={setOriginPoint}
+        onDestinationPointChange={setDestinationPoint}
+        devicePoint={devicePoint}
+      />
 
       {origin.trim() && destination.trim() && (
-        <div className="inner-panel">
-          <RouteLine origin={origin.trim()} destination={destination.trim()} />
-        </div>
+        <RouteLine
+          origin={origin.trim()}
+          destination={destination.trim()}
+          distanceKm={routeDistanceKm}
+        />
       )}
 
       <div className="field-group" style={{ marginBottom: 0 }}>
@@ -280,7 +295,7 @@ export function ShipmentForm({
         </div>
       )}
 
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 4 }}>
         <button type="button" className="btn-ghost" style={{ minHeight: 44 }} onClick={onCancel} disabled={busy}>
           Batal
         </button>

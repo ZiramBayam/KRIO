@@ -4,11 +4,13 @@ import "leaflet/dist/leaflet.css";
 
 import L from "leaflet";
 import { Hand, Lock, MapPin } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import { api, type Device, type TrackPoint } from "@/lib/api";
 import { ago, isStale, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
+import { MapAttribution } from "./MapAttribution";
+import { MapZoomGestures } from "./MapZoomGestures";
 import {
   buildDeviceIcon,
   DEFAULT_CENTER,
@@ -57,9 +59,23 @@ function MiniMapController({
 export default function DeviceMiniMapInner({ device, height = 240 }: DeviceMiniMapProps) {
   const coarse = useCoarsePointer();
   const [unlocked, setUnlocked] = useState(false);
+  const [showScrollHint, setShowScrollHint] = useState(false);
+  const hintTimerRef = useRef<number | null>(null);
   const interactive = !coarse || unlocked;
   const isCellular = device.link_type === "cellular";
   const stale = isStale(device);
+
+  const triggerScrollHint = useCallback(() => {
+    setShowScrollHint(true);
+    if (hintTimerRef.current != null) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setShowScrollHint(false), 1600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current != null) window.clearTimeout(hintTimerRef.current);
+    };
+  }, []);
 
   const trackPoll = usePoll(
     () => {
@@ -139,17 +155,32 @@ export default function DeviceMiniMapInner({ device, height = 240 }: DeviceMiniM
           </div>
         </div>
       ) : (
-        <div className="krio-map-wrap is-mini" style={{ height }}>
+        <div
+          className={`krio-map-wrap is-mini${coarse && !unlocked ? " is-scroll-locked" : ""}`}
+          style={{ height }}
+        >
           <MapContainer
             center={markerPos ?? DEFAULT_CENTER}
             zoom={13}
+            minZoom={3}
+            maxZoom={18}
+            zoomSnap={0}
+            zoomDelta={1}
+            attributionControl={false}
             scrollWheelZoom={false}
+            doubleClickZoom
             dragging={interactive}
             touchZoom={interactive}
             className="krio-leaflet-canvas"
           >
-            <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
+            <TileLayer
+              url={OSM_TILE_URL}
+              attribution={OSM_ATTRIBUTION}
+              updateWhenZooming={false}
+              keepBuffer={4}
+            />
             <MiniMapController points={fitPoints} interactive={interactive} />
+            <MapZoomGestures draggingEnabled={interactive} onScrollHint={triggerScrollHint} />
             {isCellular && trackCoords.length >= 2 && (
               <Polyline
                 positions={trackCoords}
@@ -174,6 +205,14 @@ export default function DeviceMiniMapInner({ device, height = 240 }: DeviceMiniM
             </Marker>
           </MapContainer>
 
+          <MapAttribution />
+
+          {showScrollHint && (
+            <div className="krio-map-gesture-toast" role="status" aria-live="polite">
+              Cubit trackpad atau tahan Ctrl + gulir untuk memperbesar peta
+            </div>
+          )}
+
           {coarse && (
             <button
               type="button"
@@ -182,7 +221,7 @@ export default function DeviceMiniMapInner({ device, height = 240 }: DeviceMiniM
               aria-pressed={unlocked}
             >
               {unlocked ? <Lock size={13} /> : <Hand size={13} />}
-              <span>{unlocked ? "Kunci peta" : "Aktifkan peta"}</span>
+              <span>{unlocked ? "Kunci geser" : "Geser peta"}</span>
             </button>
           )}
         </div>
@@ -191,7 +230,7 @@ export default function DeviceMiniMapInner({ device, height = 240 }: DeviceMiniM
       {markerPos && (
         <div className="krio-map-coords muted num">
           {markerPos[0].toFixed(5)}, {markerPos[1].toFixed(5)}
-          {!isCellular ? " · Lokasi statis terdaftar" : ""}
+          {!isCellular ? " (Lokasi statis terdaftar)" : ""}
         </div>
       )}
     </section>

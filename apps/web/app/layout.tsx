@@ -38,10 +38,8 @@ const THEME_INIT = `(() => {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" data-theme="dark" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
-      </head>
-      <body>
+      <body suppressHydrationWarning>
+        <script id="krio-theme-init" suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
         <PersistentShell>{children}</PersistentShell>
       </body>
     </html>

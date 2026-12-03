@@ -18,7 +18,8 @@ export function deviceStatus(d: Device): Status {
 }
 
 export function alertStatus(a: Alert): Status {
-  if (a.kind === "DEVICE_OFFLINE") return "offline";
+  const k = a.kind.toUpperCase();
+  if (k === "DEVICE_OFFLINE" || k === "OFFLINE") return "offline";
   return a.severity === "critical" ? "critical" : "warning";
 }
 
@@ -27,14 +28,24 @@ export const KIND_LABEL: Record<string, string> = {
   DEVICE_OFFLINE: "Perangkat offline",
   PINTU_DIBUKA: "Pintu boks dibuka",
   PREDICTED_EXCURSION: "Suhu diprediksi keluar batas",
+  excursion: "Suhu keluar dari batas",
+  offline: "Perangkat offline",
+  door_open: "Pintu boks dibuka",
+  forecast_breach: "Suhu diprediksi keluar batas",
+  battery_low: "Baterai perangkat",
 };
 
 const time = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const shortTime = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" });
 const dateTime = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
 });
 
 export const clock = (iso: string | Date) => time.format(new Date(iso));
+export const clockShort = (iso: string | Date) => shortTime.format(new Date(iso));
 export const stamp = (iso: string | Date) => dateTime.format(new Date(iso));
 
 export function ago(iso: string | null, now = Date.now()) {
@@ -46,8 +57,24 @@ export function ago(iso: string | null, now = Date.now()) {
   return `${Math.floor(s / 86400)} hari lalu`;
 }
 
-export const temp = (v: number | null) => (v == null ? "Tidak ada" : `${v.toFixed(1)} °C`);
+export const numId = (v: number, digits = 1) => v.toFixed(digits).replace(".", ",");
+export const temp = (v: number | null, digits = 1) => (v == null ? "Tidak ada" : `${numId(v, digits)} °C`);
 export const link = (l: Device["link_type"]) => (l === "lora" ? "LoRa" : "Seluler");
+export const linkLong = (l: Device["link_type"]) => (l === "lora" ? "Koneksi radio jarak jauh (LoRa)" : "Koneksi seluler aktif");
+
+export function batteryPct(battV: number | null): number | null {
+  if (battV == null) return null;
+  const pct = Math.round(((battV - 3.3) / (4.2 - 3.3)) * 100);
+  return Math.max(0, Math.min(100, pct));
+}
+
+export function signalText(rssi: number | null): string {
+  if (rssi == null) return "Sinyal tidak terbaca";
+  if (rssi > -70) return "Sinyal sangat kuat";
+  if (rssi > -85) return "Sinyal kuat";
+  if (rssi > -100) return "Sinyal cukup";
+  return "Sinyal lemah";
+}
 
 export function simClock(seconds: number) {
   const m = Math.floor(seconds / 60);
@@ -55,7 +82,12 @@ export function simClock(seconds: number) {
   return `${String(m).padStart(2, "0")}.${String(s).padStart(2, "0")}`;
 }
 
-export const SHIPMENT_STATUS_LABEL: Record<string, string> = { active: "Aktif", completed: "Selesai", aborted: "Dibatalkan" };
+export const SHIPMENT_STATUS_LABEL: Record<string, string> = {
+  active: "Aktif",
+  completed: "Selesai",
+  aborted: "Dibatalkan",
+};
+
 export function shipmentStatus(s: Shipment): Status {
   const v = s.status.toLowerCase();
   if (["aborted", "failed", "cancelled", "canceled"].includes(v)) return "critical";
@@ -63,6 +95,11 @@ export function shipmentStatus(s: Shipment): Status {
   if (["active", "in_transit", "ongoing", "running"].includes(v)) return "warning";
   return "offline";
 }
-export function shipmentStatusLabel(s: Shipment) { return SHIPMENT_STATUS_LABEL[s.status.toLowerCase()] ?? s.status; }
 
-export function isActiveShipment(s: Shipment) { return s.status === "active"; }
+export function shipmentStatusLabel(s: Shipment) {
+  return SHIPMENT_STATUS_LABEL[s.status.toLowerCase()] ?? s.status;
+}
+
+export function isActiveShipment(s: Shipment) {
+  return s.status === "active";
+}

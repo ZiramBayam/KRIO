@@ -99,6 +99,12 @@ JOBS: dict[str, Job] = {
         gpu=True,
         kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
     ),
+    "final-model-v4": Job(
+        "29_model_final_v4.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+        datasets=("abdullah525/fish-freshness-new-dataset",),
+    ),
     "evaluate-new": Job(
         "22_evaluate_new.ipynb",
         gpu=True,

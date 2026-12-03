@@ -2,7 +2,7 @@
 
 import { Clock, Thermometer } from "lucide-react";
 import { api, type Forecast } from "@/lib/api";
-import { clock, temp } from "@/lib/format";
+import { clock, FORECAST_FRESH_MS, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 type Point = { x: number; temp_c: number | null; buffered?: boolean; f30?: number | null; f60?: number | null };
@@ -18,6 +18,15 @@ export function useForecasts(deviceId: string | undefined, fromMs: number | null
     10000,
     [deviceId, fromMs == null ? null : Math.floor(fromMs / 60000)],
   );
+}
+
+/** Hanya mengembalikan prediksi dengan issued_at dalam batas segar (25 menit, FRESH di services/api/forecasts.py). */
+export function freshForecasts(rows: Forecast[] | null | undefined, now = Date.now()): Forecast[] {
+  if (!rows?.length) return [];
+  return rows.filter((r) => {
+    const issued = Date.parse(r.issued_at);
+    return Number.isFinite(issued) && now - issued <= FORECAST_FRESH_MS;
+  });
 }
 
 /** Adds forecast values to chart points, each placed at its target time. */
@@ -37,28 +46,78 @@ function latest(rows: Forecast[], horizon: 30 | 60) {
   return rows.filter((r) => r.horizon_min === horizon).at(-1);
 }
 
+function latestIssuedAt(rows: Forecast[] | null | undefined): string | null {
+  if (!rows?.length) return null;
+  let newest: string | null = null;
+  let newestMs = -Infinity;
+  for (const r of rows) {
+    const ms = Date.parse(r.issued_at);
+    if (Number.isFinite(ms) && ms > newestMs) {
+      newestMs = ms;
+      newest = r.issued_at;
+    }
+  }
+  return newest;
+}
+
 /** The newest 30 and 60 minute forecasts, compared with the product's safe range. */
 export function ForecastFacts({
   rows,
   min,
   max,
+  stale = false,
+  now = Date.now(),
 }: {
   rows: Forecast[] | null | undefined;
   min: number | null;
   max: number | null;
+  stale?: boolean;
+  now?: number;
 }) {
-  const f30 = rows ? latest(rows, 30) : undefined;
-  const f60 = rows ? latest(rows, 60) : undefined;
-  if (!f30 && !f60) {
+  const lastIssued = latestIssuedAt(rows);
+
+  if (stale) {
     return (
-      <div className="note-box">
-        <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-          <Clock size={16} style={{ marginTop: 2, flexShrink: 0 }} />
-          <div>
-            <b>Prediksi belum tersedia</b>
-            <span>Prediksi muncul setelah perangkat dalam pengiriman aktif mengirim data baru.</span>
+      <div className="forecast-paused">
+        <div className="note-box" role="status">
+          <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+            <Clock size={16} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
+            <div>
+              <b>Prediksi dijeda sampai perangkat mengirim data lagi.</b>
+              <span>Prediksi baru akan dihitung otomatis begitu koneksi kembali tersambung.</span>
+            </div>
           </div>
         </div>
+        {lastIssued && (
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Prediksi terakhir pukul {clock(lastIssued).slice(0, 5)} (sudah usang)
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const fresh = freshForecasts(rows, now);
+  const f30 = latest(fresh, 30);
+  const f60 = latest(fresh, 60);
+
+  if (!f30 && !f60) {
+    return (
+      <div className="forecast-paused">
+        <div className="note-box" role="status">
+          <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+            <Clock size={16} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
+            <div>
+              <b>Prediksi belum tersedia</b>
+              <span>Prediksi muncul setelah perangkat dalam pengiriman aktif mengirim data baru.</span>
+            </div>
+          </div>
+        </div>
+        {lastIssued && (
+          <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+            Prediksi terakhir pukul {clock(lastIssued).slice(0, 5)} (sudah usang)
+          </p>
+        )}
       </div>
     );
   }
@@ -102,7 +161,7 @@ export function ForecastFacts({
         ) : (
           <div>
             <b>Suhu diperkirakan tetap dalam rentang aman</b>
-            <span>Perkiraan model prediksi suhu untuk satu jam ke depan.</span>
+            <span>Perkiraan suhu untuk satu jam ke depan berdasarkan data terbaru.</span>
           </div>
         )}
       </div>

@@ -9,8 +9,56 @@ export const STATUS: Record<Status, { icon: string; label: string; hint: string 
   offline: { icon: "○", label: "Offline", hint: "Perangkat berhenti mengirim data." },
 };
 
-export function deviceStatus(d: Device): Status {
-  if (d.status === "offline") return "offline";
+// Samakan dengan offline_after() di services/alerting/rules.py (10 menit seluler, 20 menit LoRa).
+export const OFFLINE_AFTER_MS = {
+  cellular: 10 * 60_000,
+  lora: 20 * 60_000,
+} as const;
+
+// Samakan dengan konstanta FRESH di services/api/forecasts.py (25 menit).
+export const FORECAST_FRESH_MS = 25 * 60_000;
+
+export function staleThresholdMs(linkType: Device["link_type"] | undefined): number {
+  return linkType === "lora" ? OFFLINE_AFTER_MS.lora : OFFLINE_AFTER_MS.cellular;
+}
+
+/**
+ * Menentukan apakah data perangkat sudah basi atau koneksi terputus.
+ * Selama simulasi, `d.status` dari API sudah memperhitungkan `time_scale`,
+ * sehingga status dari API diutamakan dan umur `reading_at` dipakai sebagai cadangan.
+ */
+export function isStale(d: Device, now = Date.now()): boolean {
+  if (d.status === "offline") return true;
+  if (!d.reading_at) return true;
+  const readingMs = Date.parse(d.reading_at);
+  if (!Number.isFinite(readingMs)) return true;
+  return now - readingMs > staleThresholdMs(d.link_type);
+}
+
+export function staleSince(d: Device, now = Date.now()): string {
+  const ts = d.reading_at ?? d.last_seen_at;
+  if (!ts) return "karena belum pernah mengirim data";
+  return `sejak ${clock(ts).slice(0, 5)} (${ago(ts, now)})`;
+}
+
+export function findDataGaps(
+  points: ReadonlyArray<{ x: number }>,
+  thresholdMs: number,
+): Array<[number, number]> {
+  if (points.length < 2 || thresholdMs <= 0) return [];
+  const gaps: Array<[number, number]> = [];
+  for (let i = 1; i < points.length; i += 1) {
+    const prev = points[i - 1].x;
+    const curr = points[i].x;
+    if (curr - prev > thresholdMs) {
+      gaps.push([prev, curr]);
+    }
+  }
+  return gaps;
+}
+
+export function deviceStatus(d: Device, now = Date.now()): Status {
+  if (isStale(d, now)) return "offline";
   if (d.temp_c == null || d.temp_min_c == null || d.temp_max_c == null) return "safe";
   if (d.temp_c > d.temp_max_c || d.temp_c < d.temp_min_c) return "critical";
   if (d.temp_c > d.temp_max_c - 0.5 || d.temp_c < d.temp_min_c + 0.5) return "warning";
@@ -24,14 +72,14 @@ export function alertStatus(a: Alert): Status {
 }
 
 export const KIND_LABEL: Record<string, string> = {
-  KEGAGALAN_PENDINGIN: "Suhu keluar dari batas",
-  DEVICE_OFFLINE: "Perangkat offline",
-  PINTU_DIBUKA: "Pintu boks dibuka",
-  PREDICTED_EXCURSION: "Suhu diprediksi keluar batas",
-  excursion: "Suhu keluar dari batas",
-  offline: "Perangkat offline",
-  door_open: "Pintu boks dibuka",
-  forecast_breach: "Suhu diprediksi keluar batas",
+  KEGAGALAN_PENDINGIN: "Suhu sudah melewati batas",
+  DEVICE_OFFLINE: "Boks berhenti mengirim data",
+  PINTU_DIBUKA: "Pintu boks terbuka sebentar",
+  PREDICTED_EXCURSION: "Suhu diperkirakan melewati batas",
+  excursion: "Suhu sudah melewati batas",
+  offline: "Boks berhenti mengirim data",
+  door_open: "Pintu boks terbuka sebentar",
+  forecast_breach: "Suhu diperkirakan melewati batas",
   battery_low: "Baterai perangkat",
 };
 
@@ -95,6 +143,7 @@ export function lifecycleLabel(s: Shipment): string {
 export function conditionStatus(
   s: Shipment,
   ctx: { alerts: Alert[]; device?: Device },
+  now = Date.now(),
 ): Status | null {
   if (!isActiveShipment(s)) return null;
   const activeAlerts = ctx.alerts.filter(
@@ -102,7 +151,7 @@ export function conditionStatus(
   );
   if (activeAlerts.some((a) => a.severity === "critical")) return "critical";
   if (activeAlerts.some((a) => a.severity === "warning")) return "warning";
-  if (ctx.device?.status === "offline") return "offline";
+  if (ctx.device && isStale(ctx.device, now)) return "offline";
   return "safe";
 }
 

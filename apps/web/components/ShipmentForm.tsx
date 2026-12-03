@@ -1,0 +1,293 @@
+"use client";
+
+import { ArrowRight } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { RouteLine } from "@/components/RouteLine";
+import { api, ApiError, type Device, type Product, type Shipment } from "@/lib/api";
+import { isActiveShipment } from "@/lib/format";
+
+export interface ShipmentFormProps {
+  devices: Device[];
+  products: Product[];
+  onCreated: (shipment: Shipment) => void;
+  onCancel: () => void;
+  activeShipments?: Shipment[];
+  loading?: boolean;
+  loadError?: string | null;
+}
+
+export function ShipmentForm({
+  devices,
+  products,
+  onCreated,
+  onCancel,
+  activeShipments,
+  loading = false,
+  loadError = null,
+}: ShipmentFormProps) {
+  const [fetchedShipments, setFetchedShipments] = useState<Shipment[] | null>(null);
+  const [deviceId, setDeviceId] = useState("");
+  const [productId, setProductId] = useState("");
+  const [origin, setOrigin] = useState("");
+  const [destination, setDestination] = useState("");
+  const [handlerName, setHandlerName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (activeShipments !== undefined) return;
+    let alive = true;
+    api<Shipment[]>("/shipments")
+      .then((rows) => {
+        if (alive) setFetchedShipments(rows.filter(isActiveShipment));
+      })
+      .catch(() => {
+        if (alive) setFetchedShipments([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeShipments]);
+
+  const activeDeviceIds = useMemo(() => {
+    const source = activeShipments ?? fetchedShipments ?? [];
+    const ids = new Set<string>();
+    for (const s of source) {
+      if (isActiveShipment(s)) ids.add(s.device_id);
+    }
+    return ids;
+  }, [activeShipments, fetchedShipments]);
+
+  const availableDevices = useMemo(
+    () => devices.filter((d) => !activeDeviceIds.has(d.id)),
+    [devices, activeDeviceIds],
+  );
+
+  useEffect(() => {
+    if (!deviceId || activeDeviceIds.has(deviceId) || !devices.some((d) => d.id === deviceId)) {
+      setDeviceId(availableDevices[0]?.id ?? "");
+    }
+  }, [deviceId, activeDeviceIds, devices, availableDevices]);
+
+  useEffect(() => {
+    if (!productId || !products.some((p) => p.id === productId)) {
+      setProductId(products[0]?.id ?? "");
+    }
+  }, [productId, products]);
+
+  const missingDevices = !loading && !loadError && devices.length === 0;
+  const missingProducts = !loading && !loadError && products.length === 0;
+  const allDevicesBusy = !loading && !loadError && devices.length > 0 && availableDevices.length === 0;
+  const canSubmit = !loading && !loadError && !missingDevices && !missingProducts && !allDevicesBusy && !busy;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canSubmit) return;
+
+    const cleanOrigin = origin.trim();
+    const cleanDestination = destination.trim();
+    const cleanHandler = handlerName.trim();
+
+    if (!deviceId || !productId || !cleanOrigin || !cleanDestination) {
+      setError("Lengkapi perangkat boks pendingin, produk, kota asal, dan kota tujuan.");
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    try {
+      const created = await api<Shipment>("/shipments", {
+        method: "POST",
+        body: JSON.stringify({
+          device_id: deviceId,
+          product_id: productId,
+          origin: cleanOrigin,
+          destination: cleanDestination,
+          handler_name: cleanHandler || null,
+        }),
+      });
+      onCreated(created);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 409) {
+          setError("Perangkat ini masih punya pengiriman aktif. Selesaikan dulu pengiriman sebelumnya.");
+        } else if (err.status === 404) {
+          setError("Perangkat atau produk tidak ditemukan. Muat ulang halaman.");
+        } else {
+          setError(err.message || "Pengiriman belum dapat dimulai.");
+        }
+      } else {
+        setError(err instanceof Error ? err.message : "Pengiriman belum dapat dimulai.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} style={{ display: "grid", gap: 12 }} aria-busy={busy}>
+      <p className="muted" style={{ fontSize: 13 }}>
+        Rentang suhu produk menjadi batas peringatan selama pengiriman berjalan.
+      </p>
+
+      {loading && !loadError && (
+        <div className="note-box" role="status">
+          Memuat perangkat dan produk dari server...
+        </div>
+      )}
+
+      {loadError && (
+        <div className="note-box is-error" role="alert">
+          Data server belum dapat dimuat. Tunggu pembaruan sebelum memulai pengiriman.
+        </div>
+      )}
+
+      {allDevicesBusy && (
+        <div className="note-box" role="status">
+          Semua boks pendingin sedang dipakai pengiriman lain. Selesaikan salah satu pengiriman dulu untuk memulai yang baru.
+        </div>
+      )}
+
+      <div className="field-group" style={{ marginBottom: 0 }}>
+        <label htmlFor="shipment-form-device">Perangkat boks pendingin</label>
+        {missingDevices ? (
+          <div className="note-box">
+            <div>
+              <b>Belum ada boks. Daftarkan boks dulu</b>
+              <span>Tambahkan minimal satu boks pendingin agar suhu pengiriman bisa dipantau.</span>
+            </div>
+            <Link href="/perangkat/" className="btn-ghost is-sm" style={{ flexShrink: 0, minHeight: 44 }} onClick={onCancel}>
+              <span>Daftarkan boks</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <select
+            id="shipment-form-device"
+            name="device_id"
+            className="field-input"
+            required
+            autoFocus
+            value={deviceId}
+            disabled={loading || Boolean(loadError) || allDevicesBusy}
+            onChange={(e) => setDeviceId(e.target.value)}
+          >
+            <option value="" disabled>
+              Pilih perangkat
+            </option>
+            {devices.map((d) => {
+              const inUse = activeDeviceIds.has(d.id);
+              return (
+                <option key={d.id} value={d.id} disabled={inUse}>
+                  {inUse ? `${d.label} (${d.device_id}) — sedang dipakai pengiriman lain` : `${d.label} (${d.device_id})`}
+                </option>
+              );
+            })}
+          </select>
+        )}
+      </div>
+
+      <div className="field-group" style={{ marginBottom: 0 }}>
+        <label htmlFor="shipment-form-product">Produk</label>
+        {missingProducts ? (
+          <div className="note-box">
+            <div>
+              <b>Belum ada produk. Tambah produk dulu</b>
+              <span>Batas suhu ideal diambil dari profil produk yang Anda daftarkan.</span>
+            </div>
+            <Link href="/produk/" className="btn-ghost is-sm" style={{ flexShrink: 0, minHeight: 44 }} onClick={onCancel}>
+              <span>Tambah produk</span>
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+        ) : (
+          <select
+            id="shipment-form-product"
+            name="product_id"
+            className="field-input"
+            required
+            value={productId}
+            disabled={loading || Boolean(loadError)}
+            onChange={(e) => setProductId(e.target.value)}
+          >
+            <option value="" disabled>
+              Pilih produk
+            </option>
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} (ideal {p.temp_min_c} hingga {p.temp_max_c} °C)
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      <div className="field-group" style={{ marginBottom: 0 }}>
+        <label htmlFor="shipment-form-origin">Kota asal</label>
+        <input
+          id="shipment-form-origin"
+          name="origin"
+          className="field-input"
+          required
+          maxLength={160}
+          placeholder="Misal: Cilacap"
+          value={origin}
+          onChange={(e) => setOrigin(e.target.value)}
+        />
+      </div>
+
+      <div className="field-group" style={{ marginBottom: 0 }}>
+        <label htmlFor="shipment-form-destination">Kota tujuan</label>
+        <input
+          id="shipment-form-destination"
+          name="destination"
+          className="field-input"
+          required
+          maxLength={160}
+          placeholder="Misal: Muara Baru"
+          value={destination}
+          onChange={(e) => setDestination(e.target.value)}
+        />
+      </div>
+
+      {origin.trim() && destination.trim() && (
+        <div className="inner-panel">
+          <RouteLine origin={origin.trim()} destination={destination.trim()} />
+        </div>
+      )}
+
+      <div className="field-group" style={{ marginBottom: 0 }}>
+        <label htmlFor="shipment-form-handler">Penanggung jawab (nama sopir)</label>
+        <input
+          id="shipment-form-handler"
+          name="handler_name"
+          className="field-input"
+          maxLength={120}
+          placeholder="Misal: Pak Joko"
+          aria-describedby="shipment-form-handler-hint"
+          value={handlerName}
+          onChange={(e) => setHandlerName(e.target.value)}
+        />
+        <span id="shipment-form-handler-hint" className="field-hint">
+          Muncul di laporan PDF dan peringatan.
+        </span>
+      </div>
+
+      {error && (
+        <div className="note-box is-error" role="alert">
+          {error}
+        </div>
+      )}
+
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
+        <button type="button" className="btn-ghost" style={{ minHeight: 44 }} onClick={onCancel} disabled={busy}>
+          Batal
+        </button>
+        <button type="submit" className="btn-pill-primary" style={{ minHeight: 44 }} disabled={!canSubmit}>
+          {busy ? "Memulai..." : "Mulai pengiriman"}
+        </button>
+      </div>
+    </form>
+  );
+}

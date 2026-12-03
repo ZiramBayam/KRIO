@@ -126,6 +126,24 @@ sudo rm /etc/caddy/sites/krio.caddy
 sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy
 ```
 
+## Model kesegaran ikan (F8)
+
+Klasifikasi foto memakai `cv-eye-v4.onnx` (343 MB). Berkas ini terlalu besar
+untuk git, jadi dipasang manual di `/var/lib/krio/models/cv-eye-v4.onnx`.
+Sumbernya output kernel Kaggle `anthonysaputra/krio-final-model-v4`.
+
+```sh
+sudo install -d -o krio -g krio -m 700 /var/lib/krio/models
+sudo install -o krio -g krio -m 600 cv-eye-v4.onnx /var/lib/krio/models/
+sudo systemctl restart krio-api
+sudo journalctl -u krio-api -n 50 --no-pager | grep -i freshness   # kosong berarti model termuat
+```
+
+API hanya memakai berkas yang SHA-256-nya sama dengan
+`ml/models/cv/final/cv-eye-v4.json`. Jika berkas tidak ada atau tidak cocok,
+foto tetap disimpan tanpa klasifikasi dan log mencatat alasannya. Model dimuat
+sekali saat API mulai, jadi restart `krio-api` setelah mengganti berkas.
+
 ## Laporan, Foto, dan Email
 
 Layanan `krio-api` menyimpan laporan PDF dan foto di `/var/lib/krio`.

@@ -750,6 +750,65 @@ def test_backlog_photos_public_link_expiry_and_retry(client, database, tmp_path,
     assert client.get(f"/api/public/photo-links/{older}").status_code == 404
 
 
+def test_freshness_model_loads_only_the_file_named_by_the_model_card(client, tmp_path, monkeypatch):
+    import hashlib
+    import json
+    from io import BytesIO
+
+    import numpy as np
+    import onnxruntime
+    from PIL import Image
+
+    from services.api import quality
+
+    class FakeSession:
+        def __init__(self, path, providers=None):
+            self.path = path
+
+        def get_inputs(self):
+            return [type("Input", (), {"name": "image"})()]
+
+        def run(self, outputs, feed):
+            assert feed["image"].shape == (1, 3, 224, 224)
+            return [np.array([[0.9]], dtype=np.float32)]
+
+    onnx = tmp_path / "models/cv-eye-v4.onnx"
+    card = tmp_path / "card.json"
+    monkeypatch.setenv("KRIO_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("KRIO_FRESHNESS_MODEL", raising=False)
+    monkeypatch.setattr(quality, "MODEL_CARD", card)
+    monkeypatch.setattr(onnxruntime, "InferenceSession", FakeSession)
+
+    def load():
+        quality.freshness_model.cache_clear()
+        return quality.freshness_model()
+
+    try:
+        assert load() is None  # file missing: photos are stored without a class
+        onnx.parent.mkdir()
+        onnx.write_bytes(b"model bytes")
+        card.write_text(json.dumps({"model_version": "cv-eye-v4", "onnx_sha256": "0" * 64}))
+        assert load() is None  # hash differs from the card
+        card.write_text(json.dumps({"model_version": "cv-eye-v4",
+                                    "onnx_sha256": hashlib.sha256(b"model bytes").hexdigest()}))
+        model = load()
+        assert model is not None and model.session.path == str(onnx)
+
+        stream = BytesIO()
+        Image.new("RGB", (64, 64), "gray").save(stream, "PNG")
+        auth = headers(client)
+        shipment = next(row for row in client.get("/api/shipments", headers=auth).json()
+                        if row["status"] == "active")["id"]
+        check = client.post(f"/api/shipments/{shipment}/quality-checks",
+                            headers={**auth, "Content-Type": "image/png"}, content=stream.getvalue())
+        assert check.status_code == 201, check.text
+        body = check.json()
+        assert (body["freshness_class"], body["confidence"], body["low_confidence"], body["model_version"]) == (
+            "tidak_segar", 0.9, False, "cv-eye-v4")
+    finally:
+        quality.freshness_model.cache_clear()
+
+
 def test_backlog_api_error_shape(client):
     unauthorized = client.get("/api/auth/me")
     assert unauthorized.status_code == 401

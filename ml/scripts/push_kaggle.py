@@ -99,6 +99,54 @@ JOBS: dict[str, Job] = {
         gpu=True,
         kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
     ),
+    "final-model-v4": Job(
+        "29_model_final_v4.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+        datasets=("abdullah525/fish-freshness-new-dataset",),
+    ),
+    "evaluate-new": Job(
+        "22_evaluate_new.ipynb",
+        gpu=True,
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "train-cv", "mbbe",
+            *(f"train-mnv2-{seed}" for seed in (42, 43, 44)), *(f"train-effb0-{seed}" for seed in (42, 43, 44)),
+        ),
+        datasets=("abdullah525/fish-freshness-new-dataset",),
+    ),
+    "evaluate-new-fit": Job(
+        "23_evaluate_new_fit.ipynb",
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "binary-study", "extract-more",
+            "combine-c", "evaluate-new",
+        ),
+    ),
+    "extract-c1": Job(
+        "25_extract_c1.ipynb",
+        gpu=True,
+        kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource"),
+    ),
+    "evaluate-all-sets": Job(
+        "26_evaluate_all_sets.ipynb",
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "binary-study", "extract-more",
+            "combine-c", "evaluate-new", "extract-c1",
+        ),
+    ),
+    "stored-sets": Job(
+        "27_stored_sets.ipynb",
+        gpu=True,
+        kernel_sources=(
+            "prepare-fish-eyes", "merge-dafif", "prepare-multisource", "train-cv", "mbbe",
+            *(f"train-mnv2-{seed}" for seed in (42, 43, 44)), *(f"train-effb0-{seed}" for seed in (42, 43, 44)),
+        ),
+    ),
+    "external-sets": Job(
+        "28_external_sets.ipynb", kernel_sources=("prepare-fish-eyes", "merge-dafif", "prepare-multisource")
+    ),
+    "external-new": Job(
+        "24_external_new.ipynb", datasets=("abdullah525/fish-freshness-new-dataset",)
+    ),
     "evaluate-cv": Job(
         "08_evaluate_cv.ipynb",
         gpu=False,

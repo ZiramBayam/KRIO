@@ -19,9 +19,11 @@ import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { FileDossierModal } from "@/components/FileDossierModal";
 import { FolderFleetStack, sortDevicesByPriority } from "@/components/FolderFleetStack";
+import { freshForecasts } from "@/components/ForecastPanel";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { ShipmentForm } from "@/components/ShipmentForm";
+import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import {
   api,
   session,
@@ -32,7 +34,7 @@ import {
   type Reading,
   type Shipment,
 } from "@/lib/api";
-import { ago, clockShort, conditionStatus, deviceStatus, isActiveShipment, KIND_LABEL, numId, temp } from "@/lib/format";
+import { ago, clockShort, conditionStatus, deviceStatus, isActiveShipment, isStale, numId, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 type ChartPeriod = "1h" | "24h" | "forecast";
@@ -143,26 +145,33 @@ export default function DashboardPage() {
     return map;
   }, [devices]);
 
-  // Fleet metrics
+  // Fleet metrics (exclude stale/offline devices from averages & compliance)
   const stats = useMemo(() => {
-    const temps = devices.map((d) => d.temp_c).filter((v): v is number => v != null);
-    const avgTemp = temps.length > 0 ? temps.reduce((acc, v) => acc + v, 0) / temps.length : null;
-    const maxTemp = temps.length > 0 ? Math.max(...temps) : null;
     let critical = 0;
     let warning = 0;
     let offline = 0;
     let safe = 0;
+    const onlineTemps: number[] = [];
     for (const d of devices) {
-      const s = deviceStatus(d);
+      if (isStale(d, now)) {
+        offline += 1;
+        continue;
+      }
+      if (d.temp_c != null) onlineTemps.push(d.temp_c);
+      const s = deviceStatus(d, now);
       if (s === "critical") critical += 1;
       else if (s === "warning") warning += 1;
       else if (s === "offline") offline += 1;
       else safe += 1;
     }
-    const safePct = devices.length > 0 ? (safe / devices.length) * 100 : 100;
+    const onlineCount = devices.length - offline;
+    const avgTemp =
+      onlineTemps.length > 0 ? onlineTemps.reduce((acc, v) => acc + v, 0) / onlineTemps.length : null;
+    const maxTemp = onlineTemps.length > 0 ? Math.max(...onlineTemps) : null;
+    const safePct = onlineCount > 0 ? (safe / onlineCount) * 100 : null;
     const attentionCount = critical + warning + offline;
-    return { avgTemp, maxTemp, critical, warning, offline, safe, safePct, attentionCount };
-  }, [devices]);
+    return { avgTemp, maxTemp, critical, warning, offline, safe, onlineCount, safePct, attentionCount };
+  }, [devices, now]);
 
   // Smooth GSAP numeric tweening for KPIs
   const animAvgTemp = useAnimatedNumber(stats.avgTemp, 0.5);
@@ -207,6 +216,7 @@ export default function DashboardPage() {
 
   // Build 5 interactive bars from real readings & forecasts
   const chartThreshold = chartTargetDevice?.temp_max_c ?? 4;
+  const chartTargetStale = chartTargetDevice ? isStale(chartTargetDevice, now) : false;
   const chartBars = useMemo(() => {
     const rows = (chartReadings.data ?? []).filter((r) => r.temp_c != null);
     const bars: { label: string; val: number; note: string }[] = [];
@@ -222,26 +232,29 @@ export default function DashboardPage() {
       }
       if (bars.length === 0 && chartTargetDevice?.temp_c != null) {
         bars.push({
-          label: "Kini",
+          label: chartTargetStale ? "Lama" : "Kini",
           val: chartTargetDevice.temp_c,
-          note: "Pembacaan terakhir perangkat",
+          note: chartTargetStale ? "Data terakhir sebelum perangkat offline" : "Pembacaan terakhir perangkat",
         });
       }
-      const f30 = (chartForecasts.data ?? []).filter((f) => f.horizon_min === 30).at(-1);
-      const f60 = (chartForecasts.data ?? []).filter((f) => f.horizon_min === 60).at(-1);
-      if (f30) {
-        bars.push({
-          label: "+30m",
-          val: f30.predicted_c,
-          note: `Perkiraan 30 menit ke depan untuk pukul ${clockShort(f30.target_ts)}`,
-        });
-      }
-      if (f60) {
-        bars.push({
-          label: "+60m",
-          val: f60.predicted_c,
-          note: `Perkiraan 60 menit ke depan untuk pukul ${clockShort(f60.target_ts)}`,
-        });
+      if (!chartTargetStale) {
+        const fresh = freshForecasts(chartForecasts.data, now);
+        const f30 = fresh.filter((f) => f.horizon_min === 30).at(-1);
+        const f60 = fresh.filter((f) => f.horizon_min === 60).at(-1);
+        if (f30) {
+          bars.push({
+            label: "+30m",
+            val: f30.predicted_c,
+            note: `Perkiraan 30 menit ke depan untuk pukul ${clockShort(f30.target_ts)}`,
+          });
+        }
+        if (f60) {
+          bars.push({
+            label: "+60m",
+            val: f60.predicted_c,
+            note: `Perkiraan 60 menit ke depan untuk pukul ${clockShort(f60.target_ts)}`,
+          });
+        }
       }
       return bars.slice(-5);
     }
@@ -265,12 +278,16 @@ export default function DashboardPage() {
       return bars;
     }
 
-    return devices.slice(0, 5).map((d) => ({
+    const onlineDevices = devices.filter((d) => !isStale(d, now));
+    const fallbackDevices = onlineDevices.length > 0 ? onlineDevices : devices;
+    return fallbackDevices.slice(0, 5).map((d) => ({
       label: d.device_id.slice(-7),
       val: d.temp_c ?? 0,
-      note: `Suhu terkini ${d.label}, batas aman ${numId(d.temp_max_c ?? 4, 1)} \u00b0C`,
+      note: isStale(d, now)
+        ? `Data terakhir ${d.label} (offline)`
+        : `Suhu terkini ${d.label}, batas aman ${numId(d.temp_max_c ?? 4, 1)} \u00b0C`,
     }));
-  }, [chartReadings.data, chartForecasts.data, chartPeriod, chartTargetDevice, chartThreshold, devices]);
+  }, [chartReadings.data, chartForecasts.data, chartPeriod, chartTargetDevice, chartTargetStale, chartThreshold, devices, now]);
 
   const safeActiveBarIdx = Math.min(activeBarIdx, Math.max(0, chartBars.length - 1));
   const selectedBar = chartBars[safeActiveBarIdx] ?? null;
@@ -436,14 +453,26 @@ export default function DashboardPage() {
                     </>
                   ) : (
                     <span style={{ fontSize: 30, fontWeight: 700 }}>
-                      {devicesPoll.data ? "Belum ada suhu" : "Memuat..."}
+                      {devices.length > 0 && stats.onlineCount === 0
+                        ? "Semua offline"
+                        : devicesPoll.data
+                          ? "Belum ada suhu"
+                          : "Memuat..."}
                     </span>
                   )}
                 </div>
                 <div className="hero-delta">
                   {devices.length > 0
-                    ? `${stats.safe} dari ${devices.length} boks dalam batas aman, ${activeShipments.length} pengiriman sedang berjalan`
+                    ? stats.onlineCount > 0
+                      ? `${stats.safe} dari ${stats.onlineCount} boks aktif dalam batas aman, ${activeShipments.length} pengiriman berjalan`
+                      : "Semua boks sedang offline; menunggu data terbaru"
                     : "Tambahkan boks pendingin untuk mulai memantau suhu secara langsung"}
+                  {stats.offline > 0 && (
+                    <span className="hero-offline-note">
+                      {" · "}
+                      {stats.offline} boks tidak dihitung (offline)
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="hero-actions">
@@ -495,21 +524,33 @@ export default function DashboardPage() {
                 <div className="mini-kpi-head">
                   <span className="mini-kpi-label">Kepatuhan suhu armada</span>
                   <span className={`trend-pill ${stats.critical > 0 ? "is-warning" : "is-safe"}`}>
-                    {stats.safe} dari {devices.length} aman
+                    {stats.onlineCount > 0 ? `${stats.safe} dari ${stats.onlineCount} aman` : "Semua offline"}
                   </span>
                 </div>
                 <div className="mini-kpi-val">
-                  {numId(animSafePct ?? stats.safePct, 1)}
-                  <sup>%</sup>
+                  {stats.safePct != null ? (
+                    <>
+                      {numId(animSafePct ?? stats.safePct, 1)}
+                      <sup>%</sup>
+                    </>
+                  ) : (
+                    <span>{"\u2014"}</span>
+                  )}
                 </div>
                 <div className="mini-kpi-meter" aria-hidden="true">
                   <div
-                    className={`mini-kpi-meter-fill${stats.safePct < 80 ? " is-warning" : ""}`}
-                    style={{ width: `${Math.max(4, Math.min(100, stats.safePct))}%` }}
+                    className={`mini-kpi-meter-fill${stats.safePct != null && stats.safePct < 80 ? " is-warning" : ""}`}
+                    style={{
+                      width: `${stats.safePct != null ? Math.max(4, Math.min(100, stats.safePct)) : 0}%`,
+                    }}
                   />
                 </div>
                 <div className="mini-kpi-sub">
-                  {activeShipments.length} pengiriman aktif, {products.length} profil produk terdaftar
+                  {stats.offline > 0 ? (
+                    <span className="mini-kpi-note">{stats.offline} boks tidak dihitung (offline)</span>
+                  ) : (
+                    `${activeShipments.length} pengiriman aktif, ${products.length} profil produk terdaftar`
+                  )}
                 </div>
               </article>
 
@@ -746,9 +787,9 @@ export default function DashboardPage() {
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div className="tx-name">
-                          {KIND_LABEL[a.kind] ?? a.kind} pada {dev?.label ?? a.device_id}
+                          {alertTitle(a)} pada {dev?.label ?? a.device_id}
                         </div>
-                        <div className="tx-sub">{a.message}</div>
+                        <div className="tx-sub">{plainMessage(a, { deviceLabel: dev?.label })}</div>
                       </div>
                       <AlertBadge alert={a} />
                       <span className="tx-time">{ago(a.raised_at, now)}</span>
@@ -807,7 +848,7 @@ export default function DashboardPage() {
               <div className="shipments-list">
                 {activeShipments.slice(0, 4).map((s) => {
                   const dev = devicesById.get(s.device_id);
-                  const cond = conditionStatus(s, { alerts: activeAlerts, device: dev }) ?? "safe";
+                  const cond = conditionStatus(s, { alerts: activeAlerts, device: dev }, now) ?? "safe";
                   return (
                     <Link key={s.id} href={`/shipments/detail/?id=${encodeURIComponent(s.id)}`} className="sub-item">
                       <span className={`sub-tile is-${cond}`}>

@@ -5,8 +5,9 @@ import { BarChart3, Check, ChevronLeft, ChevronRight, ExternalLink, Truck, X } f
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type Alert, type Device, type Forecast, type Reading, type ShelfLife, type Shipment } from "@/lib/api";
-import { ago, batteryPct, clockShort, deviceStatus, linkLong, numId, signalText, STATUS, temp } from "@/lib/format";
+import { ago, batteryPct, clockShort, deviceStatus, isStale, linkLong, numId, signalText, STATUS, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
+import { freshForecasts } from "./ForecastPanel";
 import { sheetThemeFor } from "./FolderFleetStack";
 import { SignalBars } from "./SignalBars";
 import { StatusBadge } from "./StatusBadge";
@@ -214,12 +215,14 @@ export function FileDossierModal({
     if (pts.length === 0 && device?.temp_c != null) {
       pts.push({ label: "Saat ini", val: device.temp_c });
     }
-    const f60 = (forecasts.data ?? []).filter((f) => f.horizon_min === 60).at(-1);
-    if (f60) {
-      pts.push({ label: "1 Jam Lagi", val: f60.predicted_c, isForecast: true });
+    if (!device || !isStale(device)) {
+      const f60 = freshForecasts(forecasts.data).filter((f) => f.horizon_min === 60).at(-1);
+      if (f60) {
+        pts.push({ label: "1 Jam Lagi", val: f60.predicted_c, isForecast: true });
+      }
     }
     return pts.slice(-9);
-  }, [readings.data, forecasts.data, device?.temp_c]);
+  }, [readings.data, forecasts.data, device]);
 
   const remainingPct = shelf.data?.remaining_pct ?? null;
   const ttiTargetPct = remainingPct != null ? Math.max(4, Math.min(100, remainingPct)) : 0;
@@ -275,6 +278,7 @@ export function FileDossierModal({
 
   if (!device) return null;
 
+  const stale = isStale(device);
   const status = deviceStatus(device);
   const theme = sheetThemeFor(status, Math.max(0, index));
   const batt = batteryPct(device.batt_v);
@@ -302,7 +306,7 @@ export function FileDossierModal({
     sparkPoints.length > 1
       ? `${linePath} L${toX(sparkPoints.length - 1).toFixed(1)},${baseY.toFixed(1)} L${toX(0).toFixed(1)},${baseY.toFixed(1)} Z`
       : "";
-  const strokeColor = status === "critical" ? "var(--color-critical)" : "var(--color-primary)";
+  const strokeColor = status === "critical" ? "var(--color-critical)" : stale ? "var(--color-offline)" : "var(--color-primary)";
   const activeSpark = hoverIdx != null && sparkPoints[hoverIdx] ? sparkPoints[hoverIdx] : sparkPoints.at(-1);
   const midIdx = sparkPoints.length >= 5 ? Math.floor((sparkPoints.length - 1) / 2) : -1;
 
@@ -342,8 +346,11 @@ export function FileDossierModal({
               <div>
                 <div className="fd-meta-line">
                   <StatusBadge status={status} />
+                  {stale && <span className="chip">Data lama</span>}
                   <span className="fd-net-label">
-                    {signalText(device.rssi)}, diperbarui {ago(device.last_seen_at)}
+                    {stale
+                      ? `Terputus · terakhir ${ago(device.reading_at ?? device.last_seen_at)}`
+                      : `${signalText(device.rssi)}, diperbarui ${ago(device.last_seen_at)}`}
                   </span>
                 </div>
                 <h3 id="fd-dossier-title" className="fd-title">
@@ -392,7 +399,7 @@ export function FileDossierModal({
                 </div>
 
                 <div className="fd-temp-readout">
-                  <div className="fd-temp-big">
+                  <div className={`fd-temp-big${stale ? " is-stale-temp" : ""}`}>
                     {device.temp_c != null ? (
                       <>
                         {numId(device.temp_c, 1)}
@@ -403,9 +410,11 @@ export function FileDossierModal({
                     )}
                   </div>
                   <div className="fd-temp-range">
-                    {device.temp_min_c != null && device.temp_max_c != null
-                      ? `Ideal ${numId(device.temp_min_c, 0)} hingga ${numId(device.temp_max_c, 0)} \u00b0C`
-                      : STATUS[status].hint}
+                    {stale
+                      ? `Data terakhir ${ago(device.reading_at ?? device.last_seen_at)}`
+                      : device.temp_min_c != null && device.temp_max_c != null
+                        ? `Ideal ${numId(device.temp_min_c, 0)} hingga ${numId(device.temp_max_c, 0)} \u00b0C`
+                        : STATUS[status].hint}
                   </div>
                 </div>
               </div>
@@ -616,8 +625,8 @@ export function FileDossierModal({
                 <div className="fd-spec">
                   <span className="fd-spec-label">Kekuatan sinyal</span>
                   <strong className="fd-spec-val">
-                    <SignalBars rssi={device.rssi} />
-                    <span>{device.rssi != null ? `${device.rssi} dBm` : "Kosong"}</span>
+                    <SignalBars rssi={device.rssi} offline={stale} />
+                    {!stale && <span>{device.rssi != null ? `${device.rssi} dBm` : "Kosong"}</span>}
                   </strong>
                 </div>
                 <div className="fd-spec">

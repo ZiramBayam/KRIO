@@ -1392,6 +1392,12 @@ components:
           type: string
           format: date-time
           title: Raised At
+        predicted_for:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Predicted For
         resolved_at:
           anyOf:
           - type: string
@@ -1413,6 +1419,7 @@ components:
       - severity
       - message
       - raised_at
+      - predicted_for
       - resolved_at
       - acked_by
       title: Alert

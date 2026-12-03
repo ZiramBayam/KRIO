@@ -1,8 +1,25 @@
+import { WifiOff } from "lucide-react";
+
 export interface SignalBarsProps {
   rssi: number | null;
+  offline?: boolean;
 }
 
-export function SignalBars({ rssi }: SignalBarsProps) {
+export function SignalBars({ rssi, offline = false }: SignalBarsProps) {
+  if (offline) {
+    return (
+      <span
+        className="signal-offline"
+        role="img"
+        aria-label="Tidak ada sinyal"
+        title="Tidak ada sinyal"
+      >
+        <WifiOff size={14} aria-hidden="true" />
+        <span>Tidak ada sinyal</span>
+      </span>
+    );
+  }
+
   let filled = 0;
   let label = "Tidak ada sinyal";
 

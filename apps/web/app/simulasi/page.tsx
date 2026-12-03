@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
+import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
+import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, session, type Alert, type Device, type Mode, type Reading, type Simulation } from "@/lib/api";
-import { alertStatus, deviceStatus, KIND_LABEL, link, simClock, STATUS, temp } from "@/lib/format";
+import { deviceStatus, isStale, link, simClock, STATUS, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const SCENARIOS: { mode: Mode; name: string; desc: string; shape: string }[] = [
@@ -105,6 +107,7 @@ export default function SimulationPage() {
   const alerts = usePoll(() => api<Alert[]>("/alerts?status=all"), fast, [fast]);
 
   const device = devices.data?.find((d) => d.id === deviceId) ?? null;
+  const deviceStale = device ? isStale(device) : false;
   const toSim = (iso: string) => (startedAt ? ((new Date(iso).getTime() - startedAt) / 1000) * speed : 0);
   const raw = (readings.data ?? []).map((r) => ({
     x: startedAt ? Math.max(0, toSim(r.ts) / 60) : new Date(r.ts).getTime(),
@@ -112,8 +115,12 @@ export default function SimulationPage() {
   }));
 
   const points: { x: number; temp_c: number | null }[] = [];
+  const simGaps: Array<[number, number]> = [];
   raw.forEach((p, i) => {
-    if (startedAt && i > 0 && p.x - raw[i - 1].x > 5) points.push({ x: (p.x + raw[i - 1].x) / 2, temp_c: null });
+    if (startedAt && i > 0 && p.x - raw[i - 1].x > 5) {
+      simGaps.push([raw[i - 1].x, p.x]);
+      points.push({ x: (p.x + raw[i - 1].x) / 2, temp_c: null });
+    }
     points.push(p);
   });
 
@@ -132,7 +139,7 @@ export default function SimulationPage() {
         ...runAlerts.map((a) => ({
           key: a.id,
           sim: toSim(a.raised_at),
-          text: `Peringatan ${alertStatus(a) === "critical" ? "kritis" : "baru"}. ${a.message}`,
+          text: `${alertTitle(a)}. ${plainMessage(a, { deviceLabel: device?.label })}`,
           kind: "alert",
         })),
         ...runAlerts
@@ -324,6 +331,8 @@ export default function SimulationPage() {
         </section>
 
         <div className="sim-stage">
+          {device && deviceStale && <StaleBanner device={device} />}
+
           <section className="surface-card is-stack">
             <div className="card-header" style={{ marginBottom: 0, alignItems: "flex-start" }}>
               <div style={{ minWidth: 0 }}>
@@ -333,7 +342,7 @@ export default function SimulationPage() {
                 <p className="muted" style={{ fontSize: 13, marginTop: 4, lineHeight: 1.45 }}>
                   {run
                     ? {
-                        running: "Simulasi sedang berjalan dan data dikirim lewat API ingest.",
+                        running: "Simulasi sedang berjalan dan data dikirim secara langsung.",
                         finished: "Simulasi selesai. Hasilnya tetap tersimpan di grafik dan daftar peringatan.",
                         stopped: "Simulasi dihentikan sebelum selesai.",
                         failed: `Simulasi gagal. ${run.error ?? ""}`,
@@ -368,9 +377,12 @@ export default function SimulationPage() {
               <div className="fact-box">
                 <div className="fact-label">
                   <Thermometer size={14} />
-                  <span>Suhu sekarang</span>
+                  <span>{deviceStale ? "Suhu terakhir" : "Suhu sekarang"}</span>
+                  {deviceStale && <span className="chip">Data lama</span>}
                 </div>
-                <div className="fact-value num">{temp(device?.temp_c ?? null)}</div>
+                <div className={`fact-value num${deviceStale ? " is-stale-temp" : ""}`}>
+                  {temp(device?.temp_c ?? null)}
+                </div>
               </div>
               <div className="fact-box">
                 <div className="fact-label">
@@ -417,6 +429,7 @@ export default function SimulationPage() {
                 points={points}
                 min={device?.temp_min_c ?? null}
                 max={device?.temp_max_c ?? null}
+                gaps={simGaps}
                 height={260}
                 xLabel="menit simulasi"
                 domainX={startedAt ? [0, 60] : undefined}
@@ -470,8 +483,8 @@ export default function SimulationPage() {
                       <AlertBadge alert={a} />
                     </div>
                     <div className="tx-alert-copy">
-                      <div className="tx-name">{KIND_LABEL[a.kind] ?? a.kind}</div>
-                      <div className="tx-sub">{a.message}</div>
+                      <div className="tx-name">{alertTitle(a)}</div>
+                      <div className="tx-sub">{plainMessage(a, { deviceLabel: device?.label })}</div>
                     </div>
                     <div className="tx-alert-action">
                       <button

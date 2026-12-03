@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Tebak kesegaran dari foto close-up mata ikan memakai model final.
 
-    python3 -m ml.scripts.predict_eye --model cv-eye-v3.onnx foto1.jpg folder_foto/
+    python3 -m ml.scripts.predict_eye --model cv-eye-v4.onnx foto1.jpg folder_foto/
+
+Model final adalah `cv-eye-v4`; pakai `--version cv-eye-v3` untuk berkas model sebelumnya.
 
 Foto harus close-up satu mata dengan mata di tengah bingkai. Butuh onnxruntime.
 """
@@ -12,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from ml.cv.final import FinalFreshnessModel
+from ml.cv import final, final_v4
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -29,10 +31,11 @@ def collect(inputs: list[Path]) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", type=Path, required=True, help="berkas cv-eye-v3.onnx")
+    parser.add_argument("--model", type=Path, required=True, help="berkas ONNX, mis. cv-eye-v4.onnx")
+    parser.add_argument("--version", choices=("cv-eye-v4", "cv-eye-v3"), default="cv-eye-v4")
     parser.add_argument("images", type=Path, nargs="+", help="foto atau folder foto")
     args = parser.parse_args()
-    model = FinalFreshnessModel(args.model)
+    model = (final_v4.FinalFreshnessModel if args.version == "cv-eye-v4" else final.FinalFreshnessModel)(args.model)
     probabilities = []
     print(f"{'kelas':12s} {'peluang tidak segar':>20s}  foto")
     for path in collect(args.images):

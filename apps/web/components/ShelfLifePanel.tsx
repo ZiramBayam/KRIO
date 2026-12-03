@@ -7,18 +7,34 @@ import { usePoll } from "@/lib/usePoll";
 
 const pct = (value: number) => `${numId(value, 1)}%`;
 
-/** Sisa umur simpan berjalan, proyeksi 60 menit, dan MKT satu pengiriman (F3). */
-export function ShelfLifePanel({ shipment }: { shipment: Shipment }) {
-  const local = shipment.id.startsWith("mock-");
+export function useShelfLife(shipmentId: string | undefined) {
+  const local = !shipmentId || shipmentId.startsWith("mock-");
   const shelf = usePoll(
     () =>
       local
-        ? Promise.resolve(null)
-        : api<ShelfLife>(`/shipments/${encodeURIComponent(shipment.id)}/shelf-life`),
+        ? Promise.resolve<ShelfLife | null>(null)
+        : api<ShelfLife>(`/shipments/${encodeURIComponent(shipmentId)}/shelf-life`),
     10000,
-    [shipment.id],
+    [shipmentId],
   );
-  const data = shelf.data?.shipment_id === shipment.id ? shelf.data : null;
+  const data = shipmentId && shelf.data?.shipment_id === shipmentId ? shelf.data : null;
+  return { ...shelf, data, local };
+}
+
+export type ShelfLifePoll = ReturnType<typeof useShelfLife>;
+
+/** Sisa umur simpan berjalan, proyeksi 60 menit, dan MKT satu pengiriman (F3). */
+export function ShelfLifePanel({
+  shipment,
+  shelfLife,
+}: {
+  shipment: Shipment;
+  shelfLife?: ShelfLifePoll;
+}) {
+  const own = useShelfLife(shelfLife ? undefined : shipment.id);
+  const shelf = shelfLife ?? own;
+  const local = shipment.id.startsWith("mock-");
+  const data = shelf.data;
   const remaining = data?.remaining_pct ?? null;
 
   return (

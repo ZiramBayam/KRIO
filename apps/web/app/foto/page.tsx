@@ -1,9 +1,11 @@
 "use client";
 
-import { Camera, CheckCircle2 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { CheckCircle2, Link2Off } from "lucide-react";
+import { useEffect, useState } from "react";
 import { BrandMark } from "@/components/BrandMark";
+import { PhotoCapture } from "@/components/PhotoCapture";
 import { api } from "@/lib/api";
+import { photoUploadErrorMessage } from "@/lib/freshness";
 
 export default function PhotoUploadPage() {
   const [token, setToken] = useState("");
@@ -47,10 +49,7 @@ export default function PhotoUploadPage() {
     };
   }, []);
 
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const file = new FormData(event.currentTarget).get("photo");
-    if (!(file instanceof File) || !file.size) return;
+  async function upload(file: File) {
     setError("");
     setBusy(true);
     try {
@@ -63,7 +62,8 @@ export default function PhotoUploadPage() {
       setState("done");
       window.history.replaceState(null, "", window.location.pathname);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Foto belum dapat disimpan.");
+      setError(photoUploadErrorMessage(failure, "courier"));
+      throw failure;
     } finally {
       setBusy(false);
     }
@@ -78,11 +78,9 @@ export default function PhotoUploadPage() {
         </div>
 
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: "-0.025em", lineHeight: 1.2 }}>
-            Unggah foto sesudah pengiriman
-          </h1>
-          <p className="muted" style={{ fontSize: 13.5, marginTop: 6 }}>
-            Halaman khusus kurir untuk mendokumentasikan kesegaran ikan saat barang tiba.
+          <h1 className="courier-title">Foto kesegaran ikan saat tiba</h1>
+          <p className="muted courier-subtitle">
+            Ambil foto close-up satu mata ikan, lalu tekan Kirim.
           </p>
         </div>
 
@@ -93,43 +91,34 @@ export default function PhotoUploadPage() {
         )}
 
         {state === "unavailable" && (
-          <div className="note-box is-error" role="alert">
-            Tautan tidak dapat digunakan atau sudah kedaluwarsa. Minta tautan baru kepada pengelola pengiriman.
+          <div className="courier-unavailable" role="alert">
+            <span className="courier-unavailable-icon" aria-hidden="true">
+              <Link2Off size={22} />
+            </span>
+            <div>
+              <b>Tautan tidak dapat dipakai</b>
+              <p>Tautan tidak dapat dipakai. Minta tautan baru kepada pengelola pengiriman.</p>
+            </div>
           </div>
         )}
 
         {state === "done" && (
           <div className="note-box is-safe" role="status">
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <CheckCircle2 size={20} color="var(--color-safe)" />
-              <span>Foto sudah tersimpan dengan aman. Halaman ini boleh ditutup.</span>
+              <CheckCircle2 size={20} color="var(--color-safe)" aria-hidden="true" />
+              <span>Foto berhasil dikirim dan tersimpan. Halaman ini boleh ditutup.</span>
             </div>
           </div>
         )}
 
         {state === "ready" && (
-          <form onSubmit={upload} style={{ display: "grid", gap: 14 }}>
-            <label className="field-group" style={{ marginBottom: 0 }}>
-              <span>Foto mata ikan (JPEG, PNG, atau WebP, maksimal 8 MB)</span>
-              <input
-                name="photo"
-                type="file"
-                className="field-input"
-                accept="image/jpeg,image/png,image/webp"
-                required
-                disabled={busy}
-              />
-            </label>
-            {error && (
-              <div className="note-box is-error" role="alert">
-                {error}
-              </div>
-            )}
-            <button type="submit" className="btn-pill-primary" style={{ height: 46 }} disabled={busy}>
-              <Camera size={16} />
-              <span>{busy ? "Mengunggah..." : "Kirim foto"}</span>
-            </button>
-          </form>
+          <PhotoCapture
+            onSubmit={upload}
+            busy={busy}
+            error={error}
+            submitLabel="Kirim foto"
+            stageLabel="foto mata ikan saat tiba"
+          />
         )}
       </div>
     </main>

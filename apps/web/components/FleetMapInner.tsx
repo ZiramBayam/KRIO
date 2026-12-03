@@ -5,10 +5,12 @@ import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { Hand, Lock } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 import type { Device } from "@/lib/api";
 import { ago, isStale, temp } from "@/lib/format";
+import { MapAttribution } from "./MapAttribution";
+import { MapZoomGestures } from "./MapZoomGestures";
 import {
   buildDeviceIcon,
   DEFAULT_CENTER,
@@ -41,6 +43,8 @@ function FleetViewportController({
       map.touchZoom.enable();
     } else {
       map.dragging.disable();
+      // Keep touchZoom disabled while locked so our 2-finger pinch handler in MapZoomGestures
+      // smoothly zooms while 1-finger pan still scrolls the page naturally.
       map.touchZoom.disable();
     }
   }, [map, interactive]);
@@ -67,7 +71,21 @@ function FleetViewportController({
 export default function FleetMapInner({ devices, height, focusId }: FleetMapProps) {
   const coarse = useCoarsePointer();
   const [unlocked, setUnlocked] = useState(false);
+  const [showScrollHint, setShowScrollHint] = useState(false);
+  const hintTimerRef = useRef<number | null>(null);
   const interactive = !coarse || unlocked;
+
+  const triggerScrollHint = useCallback(() => {
+    setShowScrollHint(true);
+    if (hintTimerRef.current != null) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setShowScrollHint(false), 1600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (hintTimerRef.current != null) window.clearTimeout(hintTimerRef.current);
+    };
+  }, []);
 
   const located = useMemo(() => devices.filter(hasLocation), [devices]);
   const unlocated = useMemo(() => devices.filter((d) => !hasLocation(d)), [devices]);
@@ -90,29 +108,41 @@ export default function FleetMapInner({ devices, height, focusId }: FleetMapProp
           <div>
             <b>Belum ada perangkat yang memiliki koordinat</b>
             <span>
-              Lokasi perangkat seluler muncul otomatis saat data GPS diterima; perangkat gudang (LoRa) memakai lokasi statis terdaftar.
+              Lokasi perangkat seluler muncul otomatis saat data GPS diterima, sedangkan perangkat gudang (LoRa) memakai lokasi statis terdaftar.
             </span>
           </div>
         </div>
       ) : (
         <div
-          className="krio-map-wrap"
+          className={`krio-map-wrap${coarse && !unlocked ? " is-scroll-locked" : ""}`}
           style={height ? { height } : undefined}
         >
           <MapContainer
             center={initialCenter}
             zoom={13}
+            minZoom={3}
+            maxZoom={18}
+            zoomSnap={0}
+            zoomDelta={1}
+            attributionControl={false}
             scrollWheelZoom={false}
+            doubleClickZoom
             dragging={interactive}
             touchZoom={interactive}
             className="krio-leaflet-canvas"
           >
-            <TileLayer url={OSM_TILE_URL} attribution={OSM_ATTRIBUTION} />
+            <TileLayer
+              url={OSM_TILE_URL}
+              attribution={OSM_ATTRIBUTION}
+              updateWhenZooming={false}
+              keepBuffer={4}
+            />
             <FleetViewportController
               points={coords}
               focusPoint={focusPoint}
               interactive={interactive}
             />
+            <MapZoomGestures draggingEnabled={interactive} onScrollHint={triggerScrollHint} />
             {located.map((d) => {
               const stale = isStale(d);
               const icon = buildDeviceIcon(d, d.id === focusId);
@@ -147,6 +177,14 @@ export default function FleetMapInner({ devices, height, focusId }: FleetMapProp
             })}
           </MapContainer>
 
+          <MapAttribution />
+
+          {showScrollHint && (
+            <div className="krio-map-gesture-toast" role="status" aria-live="polite">
+              Cubit trackpad atau tahan Ctrl + gulir untuk memperbesar peta
+            </div>
+          )}
+
           {coarse && (
             <button
               type="button"
@@ -155,7 +193,7 @@ export default function FleetMapInner({ devices, height, focusId }: FleetMapProp
               aria-pressed={unlocked}
             >
               {unlocked ? <Lock size={13} /> : <Hand size={13} />}
-              <span>{unlocked ? "Kunci peta" : "Aktifkan peta"}</span>
+              <span>{unlocked ? "Kunci geser" : "Geser peta"}</span>
             </button>
           )}
         </div>

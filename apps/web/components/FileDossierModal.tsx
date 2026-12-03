@@ -218,7 +218,7 @@ export function FileDossierModal({
     if (!device || !isStale(device)) {
       const f60 = freshForecasts(forecasts.data).filter((f) => f.horizon_min === 60).at(-1);
       if (f60) {
-        pts.push({ label: "1 Jam Lagi", val: f60.predicted_c, isForecast: true });
+        pts.push({ label: "Prediksi 1 jam", val: f60.predicted_c, isForecast: true });
       }
     }
     return pts.slice(-9);

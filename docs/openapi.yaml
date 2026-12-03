@@ -143,6 +143,219 @@ paths:
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
+  /api/users:
+    get:
+      summary: List Users
+      operationId: list_users_api_users_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/UserRow'
+                type: array
+                title: Response List Users Api Users Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Viewer cannot access team list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+    post:
+      summary: Create User
+      operationId: create_user_api_users_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserForm'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRow'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+  /api/users/{user_id}:
+    patch:
+      summary: Update User Role
+      operationId: update_user_role_api_users__user_id__patch
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoleForm'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRow'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Owner role cannot be changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Delete User
+      operationId: delete_user_api_users__user_id__delete
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      responses:
+        '204':
+          description: Successful Response
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Owner or user with audit history cannot be deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/users/{user_id}/password:
+    post:
+      summary: Reset User Password
+      operationId: reset_user_password_api_users__user_id__password_post
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: User Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordForm'
+      responses:
+        '204':
+          description: Successful Response
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Owner password cannot be reset here
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/devices:
     get:
       summary: Devices
@@ -1478,6 +1691,30 @@ components:
       - resolved_at
       - acked_by
       title: Alert
+    CreateUserForm:
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          pattern: ^[^@\s]+@[^@\s]+\.[^@\s]+$
+          title: Email
+        role:
+          type: string
+          enum:
+          - admin
+          - viewer
+          title: Role
+        password:
+          type: string
+          maxLength: 72
+          minLength: 8
+          title: Password
+      type: object
+      required:
+      - email
+      - role
+      - password
+      title: CreateUserForm
     Device:
       properties:
         id:
@@ -2053,6 +2290,17 @@ components:
       - status
       - device_key
       title: RegisteredDevice
+    ResetPasswordForm:
+      properties:
+        password:
+          type: string
+          maxLength: 72
+          minLength: 8
+          title: Password
+      type: object
+      required:
+      - password
+      title: ResetPasswordForm
     Session:
       properties:
         access_token:
@@ -2329,6 +2577,18 @@ components:
       - lat
       - lon
       title: TrackPoint
+    UpdateRoleForm:
+      properties:
+        role:
+          type: string
+          enum:
+          - admin
+          - viewer
+          title: Role
+      type: object
+      required:
+      - role
+      title: UpdateRoleForm
     User:
       properties:
         id:
@@ -2356,6 +2616,33 @@ components:
       - email
       - role
       title: User
+    UserRow:
+      properties:
+        id:
+          type: string
+          format: uuid
+          title: Id
+        email:
+          type: string
+          title: Email
+        role:
+          type: string
+          enum:
+          - owner
+          - admin
+          - viewer
+          title: Role
+        created_at:
+          type: string
+          format: date-time
+          title: Created At
+      type: object
+      required:
+      - id
+      - email
+      - role
+      - created_at
+      title: UserRow
     Coordinates:
       additionalProperties: false
       properties:

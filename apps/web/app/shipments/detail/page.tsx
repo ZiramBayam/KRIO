@@ -15,8 +15,8 @@ import {
   withForecasts,
 } from "@/components/ForecastPanel";
 import { HeroBanner } from "@/components/HeroBanner";
+import { RangePicker } from "@/components/RangePicker";
 import { RouteLine } from "@/components/RouteLine";
-import { SegmentedControl } from "@/components/SegmentedControl";
 import { ShelfLifePanel, useShelfLife } from "@/components/ShelfLifePanel";
 import { ShipmentQuality, useQualityChecks } from "@/components/ShipmentQuality";
 import { SignalBars } from "@/components/SignalBars";
@@ -26,7 +26,6 @@ import { TempChart } from "@/components/TempChart";
 import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, apiResponse, session, type Alert, type Device, type Reading, type Shipment } from "@/lib/api";
 import {
-  clock,
   conditionStatus,
   findDataGaps,
   isActiveShipment,
@@ -39,16 +38,11 @@ import {
 } from "@/lib/format";
 import { describeFreshness } from "@/lib/freshness";
 import { usePoll } from "@/lib/usePoll";
-
-const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
-const RANGE_OPTIONS = [
-  { value: "1h" as const, label: "1 jam" },
-  { value: "24h" as const, label: "24 jam" },
-] as const;
+import { formatAxisTick, localTimeZoneLabel, useTimeRange } from "@/lib/useTimeRange";
 
 function Detail() {
   const id = useSearchParams().get("id")?.trim() ?? "";
-  const [range, setRange] = useState<keyof typeof RANGES>("1h");
+  const tzLabel = useMemo(() => localTimeZoneLabel(), []);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -81,6 +75,13 @@ function Detail() {
   const notFound = !id || shipment.errorStatus === 404 || shipment.errorStatus === 422;
   const canEdit = session()?.user.role !== "viewer";
 
+  const shipmentMinMs = s ? Date.parse(s.started_at) : null;
+  const shipmentMaxMs = s?.ended_at ? Date.parse(s.ended_at) : null;
+  const timeRange = useTimeRange("1h", {
+    minMs: shipmentMinMs != null && Number.isFinite(shipmentMinMs) ? shipmentMinMs : null,
+    maxMs: shipmentMaxMs != null && Number.isFinite(shipmentMaxMs) ? shipmentMaxMs : null,
+  });
+
   const device = usePoll(
     () => (s?.device_id ? api<Device>(`/devices/${encodeURIComponent(s.device_id)}`) : Promise.resolve<Device | null>(null)),
     10000,
@@ -107,19 +108,18 @@ function Detail() {
   const readings = usePoll(
     () => {
       if (!s || s.id !== id) return Promise.resolve<Reading[]>([]);
-      const end = new Date(s.ended_at ?? Date.now());
-      const start = new Date(Math.max(new Date(s.started_at).getTime(), end.getTime() - RANGES[range].hours * 3600_000));
-      if (start > end) return Promise.resolve<Reading[]>([]);
+      const win = timeRange.resolveQueryWindow();
+      if (win.fromMs >= win.toMs) return Promise.resolve<Reading[]>([]);
       const q = new URLSearchParams({
         device_id: s.device_id,
-        from: start.toISOString(),
-        to: end.toISOString(),
-        bucket: RANGES[range].bucket,
+        from: new Date(win.fromMs).toISOString(),
+        to: new Date(win.toMs).toISOString(),
+        bucket: win.bucket,
       });
       return api<Reading[]>(`/readings?${q}`);
     },
     10000,
-    [s?.device_id, s?.started_at, s?.ended_at, range],
+    [s?.device_id, s?.started_at, s?.ended_at, timeRange.queryKey],
   );
 
   const alerts = usePoll(
@@ -142,8 +142,7 @@ function Detail() {
   const active = s ? isActiveShipment(s) : false;
   const stale = active && d ? isStale(d) : false;
   const cond = s ? conditionStatus(s, { alerts: allAlerts, device: d ?? undefined }) : null;
-  const rangeStart = s ? Math.max(Date.parse(s.started_at), Date.now() - RANGES[range].hours * 3600_000) : null;
-  const forecasts = useForecasts(active ? s?.device_id : undefined, rangeStart);
+  const forecasts = useForecasts(active ? s?.device_id : undefined, s ? timeRange.queryRange[0] : null);
   const measured = useMemo(
     () =>
       (readings.data ?? []).map((r) => ({
@@ -395,19 +394,14 @@ function Detail() {
           )}
 
           <section className="surface-card is-stack">
-            <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap" }}>
+            <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap", alignItems: "flex-start" }}>
               <div style={{ minWidth: 0 }}>
                 <h2 className="card-title">Grafik suhu</h2>
                 <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-                  Rentang terakhir dibatasi waktu mulai dan akhir pengiriman.
+                  Rentang dibatasi waktu mulai dan akhir pengiriman.
                 </p>
               </div>
-              <SegmentedControl
-                options={RANGE_OPTIONS}
-                value={range}
-                ariaLabel="Rentang waktu"
-                onChange={setRange}
-              />
+              <RangePicker range={timeRange} />
             </div>
 
             {readings.error && (
@@ -417,7 +411,19 @@ function Detail() {
             )}
             {!readings.data && !readings.error && <div className="skeleton-line" />}
             {readings.data && !readings.error && measured.length === 0 && (
-              <div className="note-box">Belum ada pembacaan suhu dalam rentang ini.</div>
+              <div className="note-box">
+                <div>
+                  <b>Belum ada pembacaan suhu dalam rentang ini.</b>
+                  {timeRange.isZoomed && (
+                    <span> Coba reset zoom atau perluas rentang waktu.</span>
+                  )}
+                </div>
+                {timeRange.isZoomed && (
+                  <button type="button" className="btn-ghost is-sm" onClick={() => timeRange.setZoom(null)}>
+                    Reset zoom
+                  </button>
+                )}
+              </div>
             )}
             {measured.length > 0 && (
               <TempChart
@@ -425,8 +431,15 @@ function Detail() {
                 min={s.temp_min_c}
                 max={s.temp_max_c}
                 gaps={gaps}
-                xLabel="jam"
-                formatX={(x) => (range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x)))}
+                xLabel="waktu"
+                domainX={timeRange.isZoomed ? timeRange.displayRange : undefined}
+                fullDomainX={timeRange.baseRange}
+                zoomable
+                isZoomed={timeRange.isZoomed}
+                loading={readings.loading || timeRange.zoomPending}
+                onZoom={timeRange.setZoom}
+                tzLabel={tzLabel}
+                formatX={(x) => formatAxisTick(x, timeRange.spanMs)}
               />
             )}
             {measured.length > 0 && active && !stale && <ForecastLegend />}

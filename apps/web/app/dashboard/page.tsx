@@ -18,6 +18,7 @@ import { AdminEditor } from "@/components/AdminEditor";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { FileDossierModal } from "@/components/FileDossierModal";
+import { FleetMap } from "@/components/FleetMap";
 import { FolderFleetStack, sortDevicesByPriority } from "@/components/FolderFleetStack";
 import { freshForecasts } from "@/components/ForecastPanel";
 import { OnboardingChecklist } from "@/components/OnboardingChecklist";
@@ -589,6 +590,30 @@ export default function DashboardPage() {
               </Link>
             </div>
           </div>
+
+          {/* PETA ARMADA */}
+          {devices.length > 0 && (
+            <section className="surface-card is-stack fleet-map-card" aria-label="Peta armada">
+              <div className="card-header" style={{ marginBottom: 0 }}>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="card-title">Peta armada</h2>
+                  <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
+                    Posisi GPS langsung untuk boks seluler dan lokasi statis terdaftar untuk gudang LoRa.
+                  </p>
+                </div>
+                {syncedDeviceId && (
+                  <button
+                    type="button"
+                    className="reset-sync-btn"
+                    onClick={() => setSyncedDeviceId(null)}
+                  >
+                    Tampilkan semua
+                  </button>
+                )}
+              </div>
+              <FleetMap devices={devices} focusId={syncedDeviceId ?? undefined} />
+            </section>
+          )}
 
           {/* ROW 2: ANALYTICS (PROFIL SUHU + KOMPOSISI ARMADA) */}
           <div className="analytics-grid">

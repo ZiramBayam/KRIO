@@ -14,8 +14,11 @@ export type Device = {
   id: string; device_id: string; label: string; link_type: "cellular" | "lora";
   last_seen_at: string | null; reading_at: string | null; temp_c: number | null;
   batt_v: number | null; rh_pct: number | null; rssi: number | null;
-  temp_min_c: number | null; temp_max_c: number | null; status: "online" | "offline";
+  temp_min_c: number | null; temp_max_c: number | null;
+  lat: number | null; lon: number | null; location_source: "gps" | "static" | null;
+  status: "online" | "offline";
 };
+export type TrackPoint = { ts: string; lat: number; lon: number };
 export type Shipment = {
   id: string; device_id: string; device_label: string; product_id: string; product_name: string;
   origin: string; destination: string; handler_name: string | null; status: string;
@@ -54,6 +57,7 @@ export type QualityCheck = {
   confidence: number | null; low_confidence: boolean | null; model_version?: string | null; created_at: string;
 };
 export type PhotoLink = { token: string; url: string; expires_at: string };
+export type PacketLoss = { device_id: string; day: string; missing_packets: number };
 
 type Session = { user: User };
 

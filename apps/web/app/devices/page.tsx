@@ -8,6 +8,8 @@ import { AiInfo } from "@/components/AiInfo";
 import { AlertActionMeta } from "@/components/AlertActionMeta";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
+import { DataQualityCard } from "@/components/DataQualityCard";
+import { DeviceMiniMap } from "@/components/DeviceMiniMap";
 import {
   ForecastFacts,
   ForecastLegend,
@@ -15,7 +17,7 @@ import {
   useForecasts,
   withForecasts,
 } from "@/components/ForecastPanel";
-import { SegmentedControl } from "@/components/SegmentedControl";
+import { RangePicker } from "@/components/RangePicker";
 import { SignalBars } from "@/components/SignalBars";
 import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -36,16 +38,12 @@ import {
 } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 import { useShipmentsById } from "@/lib/useShipmentsById";
-
-const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
-const RANGE_OPTIONS = [
-  { value: "1h" as const, label: "1 jam" },
-  { value: "24h" as const, label: "24 jam" },
-] as const;
+import { formatAxisTick, localTimeZoneLabel, useTimeRange } from "@/lib/useTimeRange";
 
 function Detail() {
   const id = (useSearchParams().get("id") ?? "").trim();
-  const [range, setRange] = useState<keyof typeof RANGES>("1h");
+  const timeRange = useTimeRange("1h");
+  const tzLabel = useMemo(() => localTimeZoneLabel(), []);
 
   const device = usePoll(
     () => (id ? api<Device>(`/devices/${encodeURIComponent(id)}`) : Promise.resolve<Device | null>(null)),
@@ -59,25 +57,24 @@ function Detail() {
   const readings = usePoll(
     () => {
       if (!d) return Promise.resolve<Reading[]>([]);
-      const end = new Date();
-      const start = new Date(end.getTime() - RANGES[range].hours * 3600_000);
+      const win = timeRange.resolveQueryWindow();
       const q = new URLSearchParams({
         device_id: d.id,
-        from: start.toISOString(),
-        to: end.toISOString(),
-        bucket: RANGES[range].bucket,
+        from: new Date(win.fromMs).toISOString(),
+        to: new Date(win.toMs).toISOString(),
+        bucket: win.bucket,
       });
       return api<Reading[]>(`/readings?${q}`);
     },
     10000,
-    [d?.id, range],
+    [d?.id, timeRange.queryKey],
   );
   const alerts = usePoll(
     () => (d ? api<Alert[]>("/alerts?status=all") : Promise.resolve<Alert[]>([])),
     10000,
     [d?.id],
   );
-  const forecasts = useForecasts(d?.id, d ? Date.now() - RANGES[range].hours * 3600_000 : null);
+  const forecasts = useForecasts(d?.id, d ? timeRange.queryRange[0] : null);
 
   const measured = useMemo(
     () =>
@@ -214,19 +211,14 @@ function Detail() {
           </div>
 
           <section className="surface-card is-stack">
-            <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap" }}>
+            <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap", alignItems: "flex-start" }}>
               <div style={{ minWidth: 0 }}>
                 <h2 className="card-title">Grafik suhu</h2>
                 <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
                   Area hijau adalah rentang aman produk. Garis putus kuning dan biru adalah perkiraan 30 dan 60 menit.
                 </p>
               </div>
-              <SegmentedControl
-                options={RANGE_OPTIONS}
-                value={range}
-                ariaLabel="Rentang waktu"
-                onChange={setRange}
-              />
+              <RangePicker range={timeRange} />
             </div>
 
             {readings.error && (
@@ -242,8 +234,17 @@ function Detail() {
               <div className="note-box">
                 <div>
                   <b>Belum ada data di rentang ini</b>
-                  <span>Pilih 24 jam atau jalankan simulasi untuk mengirim data baru.</span>
+                  <span>
+                    {timeRange.isZoomed
+                      ? "Coba reset zoom atau perluas rentang waktu untuk melihat data."
+                      : "Pilih rentang lain (mis. 24 jam atau 7 hari) atau jalankan simulasi untuk mengirim data baru."}
+                  </span>
                 </div>
+                {timeRange.isZoomed && (
+                  <button type="button" className="btn-ghost is-sm" onClick={() => timeRange.setZoom(null)}>
+                    Reset zoom
+                  </button>
+                )}
               </div>
             )}
             {measured.length > 0 && (
@@ -252,8 +253,15 @@ function Detail() {
                 min={d.temp_min_c}
                 max={d.temp_max_c}
                 gaps={gaps}
-                xLabel="jam"
-                formatX={(x) => (range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x)))}
+                xLabel="waktu"
+                domainX={timeRange.isZoomed ? timeRange.displayRange : undefined}
+                fullDomainX={timeRange.baseRange}
+                zoomable
+                isZoomed={timeRange.isZoomed}
+                loading={readings.loading || timeRange.zoomPending}
+                onZoom={timeRange.setZoom}
+                tzLabel={tzLabel}
+                formatX={(x) => formatAxisTick(x, timeRange.spanMs)}
               />
             )}
             {measured.length > 0 && !stale && <ForecastLegend />}
@@ -273,6 +281,10 @@ function Detail() {
             </div>
             <ForecastFacts rows={forecasts.data} min={d.temp_min_c} max={d.temp_max_c} stale={stale} />
           </section>
+
+          <DataQualityCard deviceId={d.id} />
+
+          <DeviceMiniMap device={d} />
 
           <section className="surface-card is-stack">
             <div className="card-header" style={{ marginBottom: 0 }}>

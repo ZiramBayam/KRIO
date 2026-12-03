@@ -111,6 +111,8 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("DATABASE_URL is required")
     stop = asyncio.Event()
     tasks = [asyncio.create_task(worker(stop)) for worker in (schedule_alerts, schedule_email)]
+    # Load the 343 MB freshness model now so the first photo upload is not slow.
+    tasks.append(asyncio.create_task(asyncio.to_thread(quality.freshness_model)))
     try:
         yield
     finally:

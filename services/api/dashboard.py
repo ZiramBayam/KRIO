@@ -118,11 +118,14 @@ class Alert(BaseModel):
     severity: Literal["info", "warning", "critical"]
     message: str
     raised_at: datetime
+    predicted_for: datetime | None
     resolved_at: datetime | None
     acked_by: UUID | None
 
 
-ALERT_COLUMNS = "id, device_id, shipment_id, kind, severity, message, raised_at, resolved_at, acked_by"
+ALERT_COLUMNS = (
+    "id, device_id, shipment_id, kind, severity, message, raised_at, predicted_for, resolved_at, acked_by"
+)
 
 
 @router.get("/alerts")

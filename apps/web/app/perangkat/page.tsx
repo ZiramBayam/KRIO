@@ -8,7 +8,7 @@ import { AppShell } from "@/components/AppShell";
 import { SignalBars } from "@/components/SignalBars";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, session, type Device, type RegisteredDevice } from "@/lib/api";
-import { ago, deviceStatus, link } from "@/lib/format";
+import { ago, deviceStatus, isStale, link } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 export default function PerangkatPage() {
@@ -170,7 +170,7 @@ export default function PerangkatPage() {
                   <StatusBadge status={deviceStatus(d)} />
                 </td>
                 <td>
-                  <SignalBars rssi={d.rssi} />
+                  <SignalBars rssi={d.rssi} offline={isStale(d)} />
                 </td>
                 <td className="muted">{ago(d.last_seen_at)}</td>
                 <td className="is-actions">

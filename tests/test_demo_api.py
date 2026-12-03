@@ -177,6 +177,7 @@ def test_shipment_readings_and_alerts(client, database):
     alert = active[0]
     assert alert["kind"] == "KEGAGALAN_PENDINGIN"
     assert alert["severity"] == "critical"
+    assert alert["predicted_for"] is None
     ack_url = f"/api/alerts/{alert['id']}/ack"
     assert client.post(ack_url, headers=headers(client, "viewer@demo.com")).status_code == 403
     assert client.post(ack_url, headers=headers(client, "other@test.local")).status_code == 404
@@ -319,6 +320,10 @@ def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, datab
     found = [a for a in client.get("/api/alerts", headers=auth).json()
              if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
     assert len(found) == 1 and found[0]["severity"] == "warning"
+    assert found[0]["predicted_for"] is not None
+    raised_at = datetime.fromisoformat(found[0]["raised_at"])
+    predicted_for = datetime.fromisoformat(found[0]["predicted_for"])
+    assert predicted_for == raised_at + timedelta(minutes=30)
 
 
 def test_shelf_life_state_is_updated_and_served(client, database):

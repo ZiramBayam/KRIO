@@ -28,6 +28,7 @@ export function TempChart({
   formatX,
   height = 280,
   domainX,
+  gaps,
 }: {
   points: Point[];
   min: number | null;
@@ -36,7 +37,17 @@ export function TempChart({
   formatX: (x: number) => string;
   height?: number;
   domainX?: [number, number];
+  gaps?: Array<[number, number]>;
 }) {
+  const chartData =
+    gaps && gaps.length > 0
+      ? [
+          ...points,
+          ...gaps
+            .filter(([x1, x2]) => !points.some((p) => p.temp_c == null && p.x > x1 && p.x < x2))
+            .map(([x1, x2]): Point => ({ x: (x1 + x2) / 2, temp_c: null })),
+        ].sort((a, b) => a.x - b.x)
+      : points;
   const temps = points.flatMap((p) => [p.temp_c, p.f30, p.f60].filter((v): v is number => v != null));
   const hasForecast = points.some((p) => p.f30 != null || p.f60 != null);
   const synchronized = points.filter((point) => point.buffered && point.temp_c != null);
@@ -46,7 +57,7 @@ export function TempChart({
   return (
     <div style={{ width: "100%" }} role="img" aria-label={`Grafik suhu terhadap ${xLabel}`}>
       <ResponsiveContainer width="100%" height={height}>
-        <LineChart data={points} margin={{ top: 14, right: 20, bottom: 6, left: 4 }}>
+        <LineChart data={chartData} margin={{ top: 14, right: 20, bottom: 6, left: 4 }}>
           <CartesianGrid stroke="var(--border-subtle)" strokeDasharray="3 3" vertical={false} />
           {min != null && max != null && (
             <ReferenceArea
@@ -57,6 +68,23 @@ export function TempChart({
               ifOverflow="hidden"
             />
           )}
+          {gaps?.map(([x1, x2]) => (
+            <ReferenceArea
+              key={`gap-${x1}-${x2}`}
+              x1={x1}
+              x2={x2}
+              fill="var(--color-offline)"
+              fillOpacity={0.18}
+              ifOverflow="hidden"
+              label={{
+                value: "Tidak ada data",
+                position: "insideTop",
+                fill: "var(--ink-secondary)",
+                fontSize: 11,
+                fontWeight: 600,
+              }}
+            />
+          ))}
           <XAxis
             dataKey="x"
             type="number"

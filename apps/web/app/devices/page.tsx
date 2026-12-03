@@ -1,19 +1,40 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, SearchX } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, SearchX } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { AlertActionMeta } from "@/components/AlertActionMeta";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
-import { ForecastFacts, ForecastLegend, useForecasts, withForecasts } from "@/components/ForecastPanel";
+import {
+  ForecastFacts,
+  ForecastLegend,
+  freshForecasts,
+  useForecasts,
+  withForecasts,
+} from "@/components/ForecastPanel";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { SignalBars } from "@/components/SignalBars";
+import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
-import { api, type Alert, type Device, type Reading } from "@/lib/api";
-import { ago, clock, deviceStatus, KIND_LABEL, link, numId, stamp, temp } from "@/lib/format";
+import { alertTitle, plainMessage } from "@/lib/alertCopy";
+import { api, session, type Alert, type Device, type Reading } from "@/lib/api";
+import {
+  ago,
+  clock,
+  deviceStatus,
+  findDataGaps,
+  isStale,
+  link,
+  numId,
+  staleThresholdMs,
+  stamp,
+  temp,
+} from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
+import { useShipmentsById } from "@/lib/useShipmentsById";
 
 const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
 const RANGE_OPTIONS = [
@@ -32,6 +53,7 @@ function Detail() {
   );
   const d = id && device.data?.id === id ? device.data : null;
   const notFound = !id || device.errorStatus === 404 || device.errorStatus === 422;
+  const stale = d ? isStale(d) : false;
 
   const readings = usePoll(
     () => {
@@ -56,13 +78,52 @@ function Detail() {
   );
   const forecasts = useForecasts(d?.id, d ? Date.now() - RANGES[range].hours * 3600_000 : null);
 
-  const measured = (readings.data ?? []).map((r) => ({
-    x: new Date(r.ts).getTime(),
-    temp_c: r.temp_c,
-    buffered: r.buffered,
-  }));
-  const points = withForecasts(measured, forecasts.data);
-  const mine = (alerts.data ?? []).filter((a) => a.device_id === d?.id).slice(0, 8);
+  const measured = useMemo(
+    () =>
+      (readings.data ?? []).map((r) => ({
+        x: new Date(r.ts).getTime(),
+        temp_c: r.temp_c,
+        buffered: r.buffered,
+      })),
+    [readings.data],
+  );
+  const gaps = useMemo(
+    () => findDataGaps(measured, staleThresholdMs(d?.link_type)),
+    [measured, d?.link_type],
+  );
+  const activeForecastRows = stale ? [] : freshForecasts(forecasts.data);
+  const points = withForecasts(measured, activeForecastRows);
+  const mine = useMemo(
+    () => (alerts.data ?? []).filter((a) => a.device_id === d?.id).slice(0, 8),
+    [alerts.data, d?.id],
+  );
+  const shipmentIds = useMemo(() => mine.map((a) => a.shipment_id), [mine]);
+  const shipmentsById = useShipmentsById(shipmentIds);
+  const [ackBusy, setAckBusy] = useState<string | null>(null);
+  const [ackError, setAckError] = useState<string | null>(null);
+  const currentUser = session()?.user ?? null;
+  const canAck = currentUser ? currentUser.role !== "viewer" : false;
+
+  async function acknowledgeAlert(alertId: string) {
+    setAckBusy(alertId);
+    setAckError(null);
+    try {
+      await api(`/alerts/${alertId}/ack`, { method: "POST" });
+      const nowIso = new Date().toISOString();
+      alerts.setData((prev) =>
+        (prev ?? []).map((item) =>
+          item.id === alertId
+            ? { ...item, resolved_at: item.resolved_at ?? nowIso, acked_by: currentUser?.id ?? item.acked_by }
+            : item,
+        ),
+      );
+      alerts.refresh();
+    } catch (err) {
+      setAckError(err instanceof Error ? err.message : "Gagal menandai peringatan.");
+    } finally {
+      setAckBusy(null);
+    }
+  }
 
   return (
     <>
@@ -75,7 +136,7 @@ function Detail() {
           <h1 className="page-title">{d ? d.label : notFound ? "Data tidak ditemukan" : "Detail perangkat"}</h1>
           {d && (
             <p className="page-subtitle">
-              Kode {d.device_id} lewat jaringan {link(d.link_type)}, data terakhir {ago(d.last_seen_at)}.
+              Kode {d.device_id} lewat jaringan {link(d.link_type)}, data terakhir {ago(d.reading_at ?? d.last_seen_at)}.
             </p>
           )}
         </div>
@@ -123,17 +184,22 @@ function Detail() {
 
       {d && (
         <>
+          {stale && <StaleBanner device={d} />}
+
           <div className="stat-row">
             <div className="surface-card kpi-stat-card">
-              <span className="fact-label">Suhu terakhir</span>
-              <div className="kpi-stat-value num">{temp(d.temp_c)}</div>
+              <div className="kpi-stat-head">
+                <span className="fact-label">Suhu terakhir</span>
+                {stale && <span className="chip">Data lama</span>}
+              </div>
+              <div className={`kpi-stat-value num${stale ? " is-stale-temp" : ""}`}>{temp(d.temp_c)}</div>
               <p className="kpi-stat-desc">Diukur pukul {d.reading_at ? clock(d.reading_at) : "belum ada"}.</p>
             </div>
 
             <div className="surface-card kpi-stat-card">
               <div className="kpi-stat-head">
                 <span className="fact-label">Baterai dan sinyal</span>
-                <SignalBars rssi={d.rssi} />
+                <SignalBars rssi={d.rssi} offline={stale} />
               </div>
               <div className="kpi-stat-value num">{d.batt_v != null ? `${numId(d.batt_v, 2)} V` : "Tidak ada"}</div>
               <p className="kpi-stat-desc">Di bawah 3,4 V perangkat perlu diisi ulang.</p>
@@ -184,11 +250,12 @@ function Detail() {
                 points={points}
                 min={d.temp_min_c}
                 max={d.temp_max_c}
+                gaps={gaps}
                 xLabel="jam"
                 formatX={(x) => (range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x)))}
               />
             )}
-            {measured.length > 0 && <ForecastLegend />}
+            {measured.length > 0 && !stale && <ForecastLegend />}
           </section>
 
           <section className="surface-card is-stack">
@@ -200,7 +267,7 @@ function Detail() {
                 </p>
               </div>
             </div>
-            <ForecastFacts rows={forecasts.data} min={d.temp_min_c} max={d.temp_max_c} />
+            <ForecastFacts rows={forecasts.data} min={d.temp_min_c} max={d.temp_max_c} stale={stale} />
           </section>
 
           <section className="surface-card is-stack">
@@ -212,6 +279,8 @@ function Detail() {
               </Link>
             </div>
 
+            {ackError && <div className="note-box is-error">{ackError}</div>}
+
             {mine.length === 0 ? (
               <div className="note-box">
                 <div>
@@ -221,21 +290,47 @@ function Detail() {
               </div>
             ) : (
               <div className="tx-list">
-                {mine.map((a) => (
-                  <div className="tx-row is-timeline-item" key={a.id}>
-                    <div className="tx-alert-badge-col">
-                      <AlertBadge alert={a} />
+                {mine.map((a) => {
+                  const shipment = a.shipment_id ? shipmentsById.get(a.shipment_id) : undefined;
+                  const shipmentLoaded = a.shipment_id ? shipmentsById.has(a.shipment_id) : false;
+                  const handledByMe = Boolean(a.acked_by && currentUser?.id && a.acked_by === currentUser.id);
+                  return (
+                    <div className="tx-row is-timeline-item is-device-alert" key={a.id}>
+                      <div className="tx-alert-badge-col">
+                        <AlertBadge alert={a} />
+                      </div>
+                      <div className="tx-alert-copy">
+                        <div className="tx-name">{alertTitle(a)}</div>
+                        <div className="tx-sub">{plainMessage(a, { deviceLabel: d.label })}</div>
+                        <AlertActionMeta
+                          alert={a}
+                          shipment={shipment}
+                          shipmentLoaded={shipmentLoaded}
+                        />
+                      </div>
+                      <span className="tx-time">{stamp(a.raised_at)}</span>
+                      <div className="tx-timeline-state">
+                        {a.resolved_at ? (
+                          <span className="chip alert-done-chip">
+                            <Check size={12} aria-hidden="true" />
+                            <span>{handledByMe ? "Sudah ditangani oleh Anda" : "Sudah ditangani"}</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn-ghost is-sm alert-ack-btn"
+                            disabled={!canAck || ackBusy === a.id}
+                            title={!canAck ? "Akun hanya lihat tidak bisa menandai peringatan" : undefined}
+                            onClick={() => acknowledgeAlert(a.id)}
+                          >
+                            <Check size={14} />
+                            <span>{ackBusy === a.id ? "Menyimpan..." : "Tandai ditangani"}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="tx-alert-copy">
-                      <div className="tx-name">{KIND_LABEL[a.kind] ?? a.kind}</div>
-                      <div className="tx-sub">{a.message}</div>
-                    </div>
-                    <span className="tx-time">{stamp(a.raised_at)}</span>
-                    <div className="tx-timeline-state">
-                      <span className="chip">{a.resolved_at ? "Selesai" : "Aktif"}</span>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

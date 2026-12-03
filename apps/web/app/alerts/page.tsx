@@ -14,13 +14,16 @@ import {
   Thermometer,
   Timer,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { AlertActionMeta } from "@/components/AlertActionMeta";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { SegmentedControl } from "@/components/SegmentedControl";
+import { alertCategory, alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, session, type Alert, type Device } from "@/lib/api";
-import { alertStatus, clockShort, KIND_LABEL, stamp } from "@/lib/format";
+import { alertStatus, clockShort, stamp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
+import { useShipmentsById } from "@/lib/useShipmentsById";
 
 const STATUS_FILTER = { active: "Aktif", resolved: "Selesai", all: "Semua" } as const;
 const SEVERITY_FILTER = { all: "Semua tingkat", critical: "Kritis", warning: "Waspada" } as const;
@@ -52,17 +55,6 @@ function AlertKindIcon({ kind }: { kind: string }) {
   return <Bell size={16} />;
 }
 
-/** Strips redundant "<Device Label>: " prefix inside child thread rows for cleaner scanning. */
-function cleanHistoryMessage(message: string, deviceLabel: string): string {
-  const trimmed = message.trim();
-  const prefix = `${deviceLabel}:`;
-  if (trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
-    const rest = trimmed.slice(prefix.length).trim();
-    if (rest.length > 0) return rest.charAt(0).toUpperCase() + rest.slice(1);
-  }
-  return trimmed;
-}
-
 interface AlertIncidentGroup {
   key: string;
   primary: Alert;
@@ -71,6 +63,12 @@ interface AlertIncidentGroup {
   unresolved: Alert[];
   deviceLabel: string;
   tone: ReturnType<typeof alertStatus>;
+}
+
+function resolvedText(alert: Alert, currentUserId: string | null): string {
+  if (!alert.acked_by) return "Pulih otomatis";
+  if (currentUserId && alert.acked_by === currentUserId) return "Sudah ditangani oleh Anda";
+  return "Sudah ditangani";
 }
 
 export default function AlertsPage() {
@@ -85,14 +83,22 @@ export default function AlertsPage() {
   const alerts = usePoll(() => api<Alert[]>(`/alerts?status=${status}`), 10000, [status]);
   const devices = usePoll(() => api<Device[]>("/devices"), 30000);
   const labels = new Map((devices.data ?? []).map((d) => [d.id, d.label]));
-  const canAck = session()?.user.role !== "viewer";
+  const currentUser = session()?.user ?? null;
+  const currentUserId = currentUser?.id ?? null;
+  const canAck = currentUser?.role !== "viewer";
 
-  const list = (alerts.data ?? []).filter((a) => severity === "all" || a.severity === severity);
+  const list = useMemo(
+    () => (alerts.data ?? []).filter((a) => severity === "all" || a.severity === severity),
+    [alerts.data, severity],
+  );
 
-  // Kelompokkan peringatan berulang per perangkat + jenis kejadian (terbaru sebagai induk)
+  const shipmentIds = useMemo(() => list.map((a) => a.shipment_id), [list]);
+  const shipmentsById = useShipmentsById(shipmentIds);
+
+  // Kelompokkan peringatan berulang per perangkat + kategori kejadian (terbaru sebagai induk)
   const groupMap = new Map<string, Alert[]>();
   for (const a of list) {
-    const key = `${a.device_id}::${a.kind}`;
+    const key = `${a.device_id}::${alertCategory(a)}::${a.kind}`;
     const existing = groupMap.get(key);
     if (existing) existing.push(a);
     else groupMap.set(key, [a]);
@@ -135,13 +141,23 @@ export default function AlertsPage() {
     const previous = alerts.data;
     const nowIso = new Date().toISOString();
     alerts.setData((rows) =>
-      (rows ?? [])
-        .filter((a) => status !== "active" || !idSet.has(a.id))
-        .map((a) => (idSet.has(a.id) ? { ...a, resolved_at: nowIso } : a)),
+      (rows ?? []).map((a) =>
+        idSet.has(a.id)
+          ? { ...a, resolved_at: a.resolved_at ?? nowIso, acked_by: a.acked_by ?? currentUserId }
+          : a,
+      ),
     );
     try {
-      await Promise.all(targets.map((a) => api(`/alerts/${a.id}/ack`, { method: "POST" })));
-      alerts.refresh();
+      const updated = await Promise.all(
+        targets.map((a) => api<Alert>(`/alerts/${a.id}/ack`, { method: "POST" })),
+      );
+      const updatedById = new Map(updated.map((item) => [item.id, item]));
+      alerts.setData((rows) =>
+        (rows ?? []).map((a) => updatedById.get(a.id) ?? a),
+      );
+      if (status !== "active") {
+        alerts.refresh();
+      }
     } catch (err) {
       alerts.setData(previous);
       setFailure(err instanceof Error ? err.message : "Peringatan gagal ditandai.");
@@ -262,6 +278,8 @@ export default function AlertsPage() {
                 needsTruncation && !isOpen ? group.history.slice(0, PREVIEW_CHILDREN) : group.history;
               const hiddenCount = group.history.length - PREVIEW_CHILDREN;
               const isGroupBusy = busyKey === group.key;
+              const shipment = a.shipment_id ? shipmentsById.get(a.shipment_id) : undefined;
+              const shipmentLoaded = a.shipment_id ? shipmentsById.has(a.shipment_id) : false;
 
               return (
                 <div key={group.key} className="alert-group">
@@ -276,7 +294,7 @@ export default function AlertsPage() {
                     <div className="alert-copy">
                       <div className="alert-title-line">
                         <span className="alert-title">
-                          {KIND_LABEL[a.kind] ?? a.kind} di {group.deviceLabel}
+                          {alertTitle(a)} di {group.deviceLabel}
                         </span>
                         <AlertBadge alert={a} />
                         {hasHistory && (
@@ -285,37 +303,42 @@ export default function AlertsPage() {
                           </span>
                         )}
                       </div>
-                      <p className="alert-msg">{a.message}</p>
+                      <p className="alert-msg">{plainMessage(a, { deviceLabel: group.deviceLabel })}</p>
+                      <AlertActionMeta
+                        alert={a}
+                        shipment={shipment}
+                        shipmentLoaded={shipmentLoaded}
+                      />
                     </div>
 
                     <span className="alert-time num">{stamp(a.raised_at)}</span>
 
-                    <div className="alert-action">
+                    <div className="alert-action" aria-live="polite">
                       {group.unresolved.length === 0 ? (
-                        <span className="chip">
-                          <Check size={13} />
-                          <span>{a.acked_by ? "Sudah ditangani" : "Pulih otomatis"}</span>
+                        <span className="chip alert-done-chip">
+                          <Check size={13} aria-hidden="true" />
+                          <span>{resolvedText(a, currentUserId)}</span>
                         </span>
                       ) : group.unresolved.length > 1 ? (
                         <button
                           type="button"
-                          className="btn-ghost is-sm"
+                          className="btn-ghost is-sm alert-ack-btn"
                           onClick={() => acknowledgeItems(group.unresolved, group.key)}
                           disabled={!canAck || isGroupBusy}
                           title={canAck ? undefined : "Akun hanya lihat tidak bisa menandai peringatan"}
                         >
-                          <CheckCheck size={14} />
+                          <CheckCheck size={14} aria-hidden="true" />
                           <span>Tangani semua ({group.unresolved.length})</span>
                         </button>
                       ) : (
                         <button
                           type="button"
-                          className="btn-ghost is-sm"
+                          className="btn-ghost is-sm alert-ack-btn"
                           onClick={() => acknowledgeItems(group.unresolved, a.id)}
                           disabled={!canAck || busyKey === a.id}
                           title={canAck ? undefined : "Akun hanya lihat tidak bisa menandai peringatan"}
                         >
-                          <Check size={14} />
+                          <Check size={14} aria-hidden="true" />
                           <span>Tandai ditangani</span>
                         </button>
                       )}
@@ -337,7 +360,7 @@ export default function AlertsPage() {
                         <div className="alert-child-copy">
                           <span className="alert-child-seq num">#{idx + 2}</span>
                           <span className="alert-child-msg">
-                            {cleanHistoryMessage(child.message, group.deviceLabel)}
+                            {plainMessage(child, { deviceLabel: group.deviceLabel })}
                           </span>
                         </div>
 
@@ -347,7 +370,7 @@ export default function AlertsPage() {
                           {child.resolved_at ? (
                             <span className="alert-child-done">
                               <Check size={12} aria-hidden="true" />
-                              <span>{child.acked_by ? "Ditangani" : "Pulih"}</span>
+                              <span>{resolvedText(child, currentUserId)}</span>
                             </span>
                           ) : (
                             <button

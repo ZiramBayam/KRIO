@@ -1,63 +1,139 @@
 /* =============================================================================
-   KRIO — Color palette (design tokens)
-   Mode dipilih lewat atribut data-theme="light" | "dark" pada elemen induk.
-   Seluruh pasangan teks/latar memenuhi WCAG 2.2 AA (lihat index.html).
+   KRIO Design System (Obsidian & Glacier) - Official Color & Surface Tokens
+   Mode default: dark (obsidian). Light mode tersedia lewat
+   atribut data-theme="light" pada elemen induk.
+   Seluruh 29 pasangan warna per mode memenuhi WCAG 2.2 AA (lihat index.html).
 
    Aturan pemakaian status: warna status TIDAK BOLEH menjadi satu-satunya
-   pembeda. Selalu sertakan ikon dan label teks (mis. "▲ Kritis").
+   pembeda. Selalu sertakan ikon dan label teks (mis. "Kritis", "Aman").
    ============================================================================= */
 
 :root,
-[data-theme="light"] {
-  /* Permukaan */
-  --color-bg: #F6F8FA;
-  --color-surface: #FFFFFF;
-  --color-surface-muted: #EEF2F6;
+[data-theme="dark"] {
+  /* Tipografi */
+  --font-sans: "Hanken Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Permukaan (Obsidian Slate) */
+  --color-bg: #080A0F;
+  --color-surface: #11151D;
+  --color-surface-muted: #171C27;
+  --color-surface-hover: #1E2433;
+  --color-surface-control: #161B26;
 
   /* Teks */
-  --color-text: #0F1B2A;
-  --color-text-secondary: #4A5A6E;
+  --color-text: #F4F7FC;
+  --color-text-secondary: #A1ACC2;
+  --color-text-muted: #8B96AE;
+  --color-ink-on-light: #09120E;
 
   /* Garis */
-  --color-border: #D5DDE6;          /* dekoratif, pemisah kartu */
-  --color-border-strong: #7A8899;   /* batas komponen interaktif (input) */
+  --color-border: #242B3C;
+  --color-border-strong: #626F88;
+  --color-border-subtle: rgba(255, 255, 255, 0.075);
+  --color-border-strong-alpha: rgba(255, 255, 255, 0.15);
 
-  /* Merek */
-  --color-primary: #0B5F8A;         /* biru laut: tombol utama, tautan */
-  --color-primary-hover: #094C6E;
-  --color-on-primary: #FFFFFF;
-  --color-accent: #0F7C7A;          /* teal: aksen grafik, highlight */
-  --color-focus: #1570EF;           /* cincin fokus keyboard */
+  /* Merek (Glacier Lime & Mint) */
+  --color-primary: #C6F37F;
+  --color-primary-hover: #D5F79D;
+  --color-on-primary: #0B1804;
+  --color-accent: #68E4D4;
+  --color-focus: #6EE5D4;
+
+  /* Gradien Hero Status */
+  --gradient-hero-safe: linear-gradient(128deg, #68E4D4 0%, #89EE9D 54%, #CDF478 100%);
+  --gradient-hero-alert: linear-gradient(128deg, #F8CA74 0%, #F39166 56%, #EA6B62 100%);
 
   /* Status suhu dan perangkat
-     solid = ikon, garis grafik, border  |  bg + fg = badge berteks */
-  --color-safe: #1B7F4B;       --color-safe-bg: #E6F4EC;     --color-safe-fg: #125C36;
-  --color-warning: #B25E09;    --color-warning-bg: #FDF1E1;  --color-warning-fg: #7A3F05;
-  --color-critical: #C4302B;   --color-critical-bg: #FCE8E7; --color-critical-fg: #8E1F1B;
-  --color-info: #2563A8;       --color-info-bg: #E7F0FA;     --color-info-fg: #1B4A80;
-  --color-offline: #6B7785;    --color-offline-bg: #EDF0F3;  --color-offline-fg: #3F4A56;
+     solid = ikon, garis grafik, border | bg + fg = badge berteks */
+  --color-safe: #89EE9D;       --color-safe-bg: #C6F37F;     --color-safe-fg: #0B1804;
+  --color-warning: #F4C85D;    --color-warning-bg: #F4C85D;  --color-warning-fg: #1B1102;
+  --color-critical: #F06C64;   --color-critical-bg: #D9383E; --color-critical-fg: #FFFFFF;
+  --color-info: #79E5D5;       --color-info-bg: #79E5D5;     --color-info-fg: #051916;
+  --color-offline: #8B96AE;    --color-offline-bg: #242B3C;  --color-offline-fg: #D2DCF0;
+
+  /* Grafik & Folder Fisik 3D */
+  --color-bar-idle: #242B3C;
+  --color-bar-idle-hover: #2E374D;
+  --color-folder-back-top: #2C3A52;
+  --color-folder-back-mid: #212C40;
+  --color-folder-back-bot: #141B28;
+  --color-folder-front-top: #354866;
+  --color-folder-front-mid: #25344C;
+  --color-folder-front-bot: #192436;
+
+  /* Kertas Berkas Folder */
+  --sheet-coral: linear-gradient(180deg, #FBC4A4 0%, #F08970 62%, #D87159 100%);
+  --sheet-coral-fg: #1C0804;
+  --sheet-amber: linear-gradient(180deg, #FAE094 0%, #EAB252 62%, #CF983B 100%);
+  --sheet-amber-fg: #1C1102;
+  --sheet-mint: linear-gradient(180deg, #B6F5E6 0%, #86E6C9 62%, #67C9AD 100%);
+  --sheet-mint-fg: #071913;
+  --sheet-ocean: linear-gradient(180deg, #DCEAFB 0%, #BDD7F2 62%, #9DBCE0 100%);
+  --sheet-ocean-fg: #0B1B2E;
+
+  /* Bentuk & Elevasi */
+  --radius-lg: 22px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+  --shadow-card: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 28px 60px -12px rgba(0, 0, 0, 0.78);
+
+  color-scheme: dark;
 }
 
-[data-theme="dark"] {
-  --color-bg: #0B1420;
-  --color-surface: #121E2C;
-  --color-surface-muted: #1A2839;
+[data-theme="light"] {
+  /* Permukaan (Glacier Frost) */
+  --color-bg: #F4F7FA;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #EBF0F5;
+  --color-surface-hover: #E1E8F0;
+  --color-surface-control: #EDF2F7;
 
-  --color-text: #E6EDF5;
-  --color-text-secondary: #A5B3C3;
+  /* Teks */
+  --color-text: #0B121C;
+  --color-text-secondary: #475569;
+  --color-text-muted: #5E6B7D;
+  --color-ink-on-light: #09120E;
 
-  --color-border: #2A3A4E;
-  --color-border-strong: #6B7D92;
+  /* Garis */
+  --color-border: #D6DFE8;
+  --color-border-strong: #64748B;
+  --color-border-subtle: rgba(11, 18, 28, 0.09);
+  --color-border-strong-alpha: rgba(11, 18, 28, 0.18);
 
-  --color-primary: #4FB3E0;
-  --color-primary-hover: #7CC6E8;
-  --color-on-primary: #06121C;
-  --color-accent: #3CC4BE;
-  --color-focus: #7CC6E8;
+  /* Merek (Deep Glacier Teal & Lime) */
+  --color-primary: #0B6B5E;
+  --color-primary-hover: #08544A;
+  --color-on-primary: #FFFFFF;
+  --color-accent: #3D7A00;
+  --color-focus: #0B6B5E;
 
-  --color-safe: #3DBE7A;       --color-safe-bg: #0F2E1F;     --color-safe-fg: #8BE0B1;
-  --color-warning: #F0A23B;    --color-warning-bg: #33230C;  --color-warning-fg: #F7C77F;
-  --color-critical: #F2706A;   --color-critical-bg: #3A1614; --color-critical-fg: #F8AFAB;
-  --color-info: #6AA9EC;       --color-info-bg: #11263D;     --color-info-fg: #A9CCF4;
-  --color-offline: #8D99A6;    --color-offline-bg: #1F2A36;  --color-offline-fg: #C3CBD4;
+  /* Gradien Hero Status */
+  --gradient-hero-safe: linear-gradient(128deg, #68E4D4 0%, #89EE9D 54%, #CDF478 100%);
+  --gradient-hero-alert: linear-gradient(128deg, #F8CA74 0%, #F39166 56%, #EA6B62 100%);
+
+  /* Status suhu dan perangkat */
+  --color-safe: #1E7B42;       --color-safe-bg: #DCF7B8;     --color-safe-fg: #133905;
+  --color-warning: #A35C00;    --color-warning-bg: #FDE9B0;  --color-warning-fg: #4D2800;
+  --color-critical: #C72C32;   --color-critical-bg: #D9383E; --color-critical-fg: #FFFFFF;
+  --color-info: #0D7369;       --color-info-bg: #D1F5EE;     --color-info-fg: #05332E;
+  --color-offline: #5E6B7D;    --color-offline-bg: #E5EBF1;  --color-offline-fg: #2D3748;
+
+  /* Grafik & Folder Fisik 3D */
+  --color-bar-idle: #DDE5EE;
+  --color-bar-idle-hover: #CDD8E5;
+  --color-folder-back-top: #324662;
+  --color-folder-back-mid: #273850;
+  --color-folder-back-bot: #1C293D;
+  --color-folder-front-top: #3E5677;
+  --color-folder-front-mid: #2D415D;
+  --color-folder-front-bot: #213047;
+
+  /* Bentuk & Elevasi */
+  --shadow-card: 0 10px 24px -10px rgba(11, 18, 28, 0.12);
+  --shadow-float: 0 24px 52px -12px rgba(11, 18, 28, 0.22);
+
+  color-scheme: light;
 }

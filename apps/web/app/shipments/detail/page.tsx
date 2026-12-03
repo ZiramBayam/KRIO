@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, FileDown, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, FileDown, SearchX, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -14,8 +14,8 @@ import { ShelfLifePanel } from "@/components/ShelfLifePanel";
 import { ShipmentQuality } from "@/components/ShipmentQuality";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
-import { api, apiResponse, session, type Alert, type Reading, type Shipment } from "@/lib/api";
-import { clock, isActiveShipment, KIND_LABEL, shipmentStatus, shipmentStatusLabel, stamp, temp } from "@/lib/format";
+import { api, apiResponse, session, type Alert, type Device, type Reading, type Shipment } from "@/lib/api";
+import { clock, conditionStatus, isActiveShipment, KIND_LABEL, lifecycleLabel, stamp, STATUS, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
@@ -25,13 +25,14 @@ const RANGE_OPTIONS = [
 ] as const;
 
 function Detail() {
-  const id = useSearchParams().get("id") ?? "";
+  const id = useSearchParams().get("id")?.trim() ?? "";
   const [range, setRange] = useState<keyof typeof RANGES>("1h");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   async function downloadReport() {
+    if (!id) return;
     setDownloading(true);
     setFailure("");
     try {
@@ -50,13 +51,19 @@ function Detail() {
   }
 
   const shipment = usePoll(
-    () =>
-      id ? api<Shipment>(`/shipments/${encodeURIComponent(id)}`) : Promise.reject(new Error("ID pengiriman belum diisi.")),
+    () => (id ? api<Shipment>(`/shipments/${encodeURIComponent(id)}`) : Promise.resolve<Shipment | null>(null)),
     10000,
     [id],
   );
-  const s = shipment.data?.id === id ? shipment.data : null;
+  const s = id && shipment.data?.id === id ? shipment.data : null;
+  const notFound = !id || shipment.errorStatus === 404 || shipment.errorStatus === 422;
   const canEdit = session()?.user.role !== "viewer";
+
+  const device = usePoll(
+    () => (s?.device_id ? api<Device>(`/devices/${encodeURIComponent(s.device_id)}`) : Promise.resolve<Device | null>(null)),
+    10000,
+    [s?.device_id],
+  );
 
   async function finish(status: "complete" | "abort") {
     if (!s) return;
@@ -92,12 +99,18 @@ function Detail() {
     [s?.device_id, s?.started_at, s?.ended_at, range],
   );
 
-  const alerts = usePoll(() => api<Alert[]>("/alerts?status=all"), 10000);
-  const mine = (alerts.data ?? [])
+  const alerts = usePoll(
+    () => (s ? api<Alert[]>("/alerts?status=all") : Promise.resolve<Alert[]>([])),
+    10000,
+    [s?.id],
+  );
+  const allAlerts = alerts.data ?? [];
+  const mine = allAlerts
     .filter((a) => a.shipment_id === id)
     .sort((a, b) => Date.parse(b.raised_at) - Date.parse(a.raised_at));
   const critical = mine.filter((a) => a.severity === "critical" && !a.resolved_at);
   const active = s ? isActiveShipment(s) : false;
+  const cond = s ? conditionStatus(s, { alerts: allAlerts, device: device.data ?? undefined }) : null;
   const rangeStart = s ? Math.max(Date.parse(s.started_at), Date.now() - RANGES[range].hours * 3600_000) : null;
   const forecasts = useForecasts(active ? s?.device_id : undefined, rangeStart);
   const measured = (readings.data ?? []).map((r) => ({
@@ -118,11 +131,12 @@ function Detail() {
             <ArrowLeft size={15} />
             <span>Kembali ke semua pengiriman</span>
           </Link>
-          <h1 className="page-title">{s ? s.product_name : "Detail pengiriman"}</h1>
+          <h1 className="page-title">{s ? s.product_name : notFound ? "Data tidak ditemukan" : "Detail pengiriman"}</h1>
           {s && (
             <div className="subpage-route-wrap">
               <p className="muted" style={{ fontSize: 13.5 }}>
-                Boks {s.device_label}
+                Perangkat: {s.device_label}
+                {s.handler_name ? ` · Penanggung jawab: ${s.handler_name}` : ""}
               </p>
               <RouteLine origin={s.origin} destination={s.destination} />
             </div>
@@ -130,7 +144,10 @@ function Detail() {
         </div>
         {s && (
           <div className="subpage-actions">
-            <StatusBadge status={shipmentStatus(s)} />
+            <div className="shipment-badge-row">
+              <span className="chip">{lifecycleLabel(s)}</span>
+              {cond && <StatusBadge status={cond} />}
+            </div>
             <button type="button" className="btn-ghost" disabled={downloading} onClick={downloadReport}>
               <FileDown size={15} />
               <span>{downloading ? "Menyiapkan PDF..." : "Unduh laporan PDF"}</span>
@@ -139,16 +156,38 @@ function Detail() {
         )}
       </div>
 
-      {shipment.error && (
+      {notFound && (
+        <section className="surface-card empty-state-card" role="status">
+          <span className="empty-state-icon" aria-hidden="true">
+            <SearchX size={20} />
+          </span>
+          <h2 className="empty-state-title">Data tidak ditemukan</h2>
+          <p className="empty-state-desc">
+            {id
+              ? "Pengiriman dengan alamat ini tidak ditemukan atau sudah tidak tersedia di akun Anda."
+              : "Alamat pengiriman belum menyertakan ID pengiriman. Pilih salah satu pengiriman dari daftar."}
+          </p>
+          <div className="empty-state-actions">
+            <Link href="/shipments/" className="btn-pill-primary">
+              <span>Kembali ke daftar</span>
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {!notFound && shipment.error && (
         <div className="note-box is-error" role="alert">
           <div>
             <b>Pengiriman tidak dapat dimuat</b>
-            <span>Periksa ID pengiriman atau coba lagi setelah koneksi tersedia.</span>
+            <span>{shipment.error}</span>
           </div>
+          <button type="button" className="btn-ghost is-sm" onClick={shipment.refresh}>
+            Coba lagi
+          </button>
         </div>
       )}
 
-      {!s && !shipment.error && <div className="skeleton-line" aria-label="Memuat detail pengiriman" />}
+      {!notFound && !s && !shipment.error && <div className="skeleton-line" aria-label="Memuat detail pengiriman" />}
 
       {s && (
         <>
@@ -184,9 +223,16 @@ function Detail() {
           <div className="stat-row">
             <div className="surface-card kpi-stat-card">
               <span className="fact-label">Status pengiriman</span>
-              <div className="kpi-stat-value is-compact">{shipmentStatusLabel(s)}</div>
+              <div className="kpi-stat-value is-compact" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span>{lifecycleLabel(s)}</span>
+                {cond && <StatusBadge status={cond} />}
+              </div>
               <p className="kpi-stat-desc">
-                {s.ended_at ? `Selesai pada ${stamp(s.ended_at)}` : "Pemantauan suhu aktif berjalan"}
+                {s.ended_at
+                  ? `Selesai pada ${stamp(s.ended_at)}`
+                  : cond
+                    ? STATUS[cond].hint
+                    : "Pemantauan suhu aktif berjalan"}
               </p>
             </div>
             <div className="surface-card kpi-stat-card">
@@ -206,7 +252,7 @@ function Detail() {
             </div>
           </div>
 
-          {shipmentStatus(s) === "warning" && critical.length > 0 && (
+          {active && critical.length > 0 && (
             <HeroBanner
               status="critical"
               title="Peringatan kritis pada pengiriman aktif"
@@ -258,7 +304,7 @@ function Detail() {
                 <div style={{ minWidth: 0 }}>
                   <h2 className="card-title">Prediksi suhu</h2>
                   <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
-                    Model memperkirakan suhu 30 dan 60 menit ke depan dari pembacaan terbaru.
+                    Perkiraan suhu 30 dan 60 menit ke depan dari pembacaan terbaru.
                   </p>
                 </div>
               </div>

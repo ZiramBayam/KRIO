@@ -1,5 +1,6 @@
 "use client";
 
+import { AiInfo } from "@/components/AiInfo";
 import { api, type Shipment, type ShelfLife } from "@/lib/api";
 import { numId, stamp, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
@@ -23,7 +24,10 @@ export function ShelfLifePanel({ shipment }: { shipment: Shipment }) {
   return (
     <section className="surface-card is-stack">
       <div className="card-header" style={{ marginBottom: 0 }}>
-        <h2 className="card-title">Sisa umur simpan</h2>
+        <div className="card-title-row">
+          <h2 className="card-title">Sisa umur simpan</h2>
+          <AiInfo kind="shelflife" />
+        </div>
         <span className="chip">Estimasi</span>
       </div>
 
@@ -84,7 +88,7 @@ export function ShelfLifePanel({ shipment }: { shipment: Shipment }) {
         </>
       )}
 
-      <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+      <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.5, margin: 0 }}>
         Estimasi berbasis parameter literatur yang belum dikalibrasi lokal, bukan hasil pengukuran mutu.
       </p>
     </section>

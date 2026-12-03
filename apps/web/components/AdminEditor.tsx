@@ -2,7 +2,7 @@
 
 import gsap from "gsap";
 import { X } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 
 /** Native dialog supplies modal focus containment, Escape and focus restoration. */
 export function AdminEditor({
@@ -14,10 +14,16 @@ export function AdminEditor({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const closingRef = useRef(false);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      previousFocusRef.current = active;
+    }
     const el = dialog.current;
     if (!el) return;
     if (!el.open) el.showModal();
@@ -28,14 +34,29 @@ export function AdminEditor({
         { x: 0, opacity: 1, duration: 0.28, ease: "power3.out", clearProps: "transform" },
       );
     }
+    return () => {
+      if (el.open) el.close();
+      const target = previousFocusRef.current;
+      if (target && target.isConnected) {
+        requestAnimationFrame(() => {
+          if (target.isConnected) target.focus();
+        });
+      }
+    };
   }, []);
+
+  function finishClose() {
+    const el = dialog.current;
+    if (el?.open) el.close();
+    onClose();
+  }
 
   function requestClose() {
     if (closingRef.current) return;
     const el = dialog.current;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (!el || reduced) {
-      onClose();
+      finishClose();
       return;
     }
     closingRef.current = true;
@@ -44,7 +65,7 @@ export function AdminEditor({
       opacity: 0,
       duration: 0.18,
       ease: "power2.in",
-      onComplete: onClose,
+      onComplete: finishClose,
     });
   }
 
@@ -52,7 +73,7 @@ export function AdminEditor({
     <dialog
       ref={dialog}
       className="admin-editor"
-      aria-labelledby="editor-title"
+      aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
         requestClose();
@@ -62,7 +83,7 @@ export function AdminEditor({
       }}
     >
       <div className="modal-head">
-        <h2 id="editor-title">{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           type="button"
           className="icon-circle"

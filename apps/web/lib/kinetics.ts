@@ -105,7 +105,7 @@ export function shelfLifePreview(
 
 /** Format angka pendek bergaya Indonesia tanpa nol desimal berlebih (mis. 60, 0, atau 2,5). */
 export function formatCompactNumber(value: number, maxDecimals = 2): string {
-  if (!Number.isFinite(value)) return "—";
+  if (!Number.isFinite(value)) return "-";
   const rounded = normalizeZero(Number(value.toFixed(maxDecimals)));
   return String(rounded).replace(".", ",");
 }

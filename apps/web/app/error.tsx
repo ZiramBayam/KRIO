@@ -23,7 +23,7 @@ export default function AppError({
       <header className="status-page-header">
         <Link href="/dashboard/" className="brand" aria-label="Dasbor KRIO">
           <BrandMark size={30} />
-          <span className="brand-name">krio</span>
+          <span className="brand-name">KRIO</span>
         </Link>
         <ThemeToggle />
       </header>

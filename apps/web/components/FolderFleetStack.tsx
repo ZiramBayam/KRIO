@@ -387,7 +387,7 @@ export function FolderFleetStack({
               const lastAt = device.reading_at ?? device.last_seen_at;
               const titleText = shipment ? shipment.product_name : device.label;
               const routeText = stale
-                ? `Offline · Terakhir ${ago(lastAt, now)}`
+                ? `Offline, terakhir ${ago(lastAt, now)}`
                 : shipment
                   ? `${shipment.origin} menuju ${shipment.destination}`
                   : `${device.label}, siaga di gudang`;

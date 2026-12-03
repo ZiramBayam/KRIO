@@ -33,7 +33,7 @@ export type Forecast = {
 export type Alert = {
   id: string; device_id: string; shipment_id: string | null; kind: string;
   severity: "info" | "warning" | "critical"; message: string; raised_at: string;
-  resolved_at: string | null; acked_by: string | null;
+  predicted_for: string | null; resolved_at: string | null; acked_by: string | null;
 };
 export type ShelfLife = {
   shipment_id: string; updated_at: string | null; accumulated_decay: number | null;

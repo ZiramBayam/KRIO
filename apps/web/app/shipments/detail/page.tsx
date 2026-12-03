@@ -37,6 +37,7 @@ import {
   temp,
 } from "@/lib/format";
 import { describeFreshness } from "@/lib/freshness";
+import { loadShipmentRoute } from "@/lib/geocode";
 import { usePoll } from "@/lib/usePoll";
 import { formatAxisTick, localTimeZoneLabel, useTimeRange } from "@/lib/useTimeRange";
 
@@ -184,7 +185,7 @@ function Detail() {
         ts: s.started_at,
         tsMs: Date.parse(s.started_at) || 0,
         title: "Pengiriman dimulai",
-        detail: `${s.origin} ke ${s.destination} · Perangkat ${s.device_label}${s.handler_name ? ` · ${s.handler_name}` : ""}`,
+        detail: `${s.origin} ke ${s.destination}, perangkat ${s.device_label}${s.handler_name ? `, penanggung jawab ${s.handler_name}` : ""}`,
         statusTone: "start",
       },
     ];
@@ -224,7 +225,7 @@ function Detail() {
       const resultText =
         desc.mode === "off"
           ? "Disimpan sebagai bukti pengiriman (penilaian visual belum aktif)."
-          : `${desc.label}${desc.confidencePct !== null ? ` · keyakinan ${desc.confidencePct}%` : ""}${desc.low ? " · keyakinan rendah" : ""}`;
+          : `${desc.label}${desc.confidencePct !== null ? `, keyakinan ${desc.confidencePct}%` : ""}${desc.low ? " (keyakinan rendah)" : ""}`;
       items.push({
         key: `photo-${check.id}`,
         kind: "photo",
@@ -255,9 +256,13 @@ function Detail() {
             <div className="subpage-route-wrap">
               <p className="muted" style={{ fontSize: 13.5 }}>
                 Perangkat: {s.device_label}
-                {s.handler_name ? ` · Penanggung jawab: ${s.handler_name}` : ""}
+                {s.handler_name ? `, penanggung jawab: ${s.handler_name}` : ""}
               </p>
-              <RouteLine origin={s.origin} destination={s.destination} />
+              <RouteLine
+                origin={s.origin}
+                destination={s.destination}
+                distanceKm={loadShipmentRoute(s.id)?.distanceKm}
+              />
             </div>
           )}
         </div>

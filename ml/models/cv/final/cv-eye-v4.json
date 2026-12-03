@@ -1,0 +1,197 @@
+{
+  "model_version": "cv-eye-v4",
+  "status": "final: model yang dipilih, menggantikan cv-eye-v3; belum diaktifkan di layanan",
+  "supersedes": "cv-eye-v3",
+  "architecture": "vit_base_patch14_dinov2.lvd142m (dibekukan) + regresi logistik",
+  "classes": [
+    "segar",
+    "tidak_segar"
+  ],
+  "input": {
+    "size": 224,
+    "range": "0-1",
+    "layout": "NCHW RGB",
+    "eye_radius": 0.42,
+    "note": "foto close-up mata, mata di tengah; masking dan normalisasi ada di dalam model"
+  },
+  "threshold": 0.5,
+  "logistic_c": 0.001,
+  "feature_dimension": 768,
+  "train_git_ref": "c367c381244b385438402304deea5fa602364ce6",
+  "train_counts": {
+    "C periode 2-3": 3915,
+    "tidak segar": 1146
+  },
+  "train_note": "Dataset C periode 1, D, dan MFED tidak dipakai melatih",
+  "datasets": {
+    "C": {
+      "doi": "10.17632/xzyx7pbr3w.1",
+      "license": "CC BY 4.0"
+    },
+    "D": {
+      "doi": "10.17632/vx4ptwk3pb.1",
+      "license": "CC BY 4.0"
+    },
+    "MFED": {
+      "doi": "10.17632/67nmx3mhwh.2",
+      "license": "CC BY 4.0"
+    },
+    "dataset mata baru": {
+      "kaggle": "abdullah525/fish-freshness-new-dataset",
+      "license": "Apache-2.0"
+    }
+  },
+  "backbone_license": "apache-2.0 (timm/vit_base_patch14_dinov2.lvd142m)",
+  "onnx_file": "cv-eye-v4.onnx",
+  "onnx_bytes": 343149326,
+  "onnx_sha256": "85b31615c0d99fbd1ef429512dc8c1e17be359908f9396f2d69e3f0de2b90e6d",
+  "head_sha256": "384561ac0b21404331a7ba7c6afeb80e2328ad4852d6bafbe6f8a10f6b088169",
+  "onnx_max_probability_difference": 2.6887083179882865e-06,
+  "selection_note": "Dipilih dari sekitar 1.100 model memakai ujian yang sama dengan hasil di bawah; bukan ujian akhir yang bersih.",
+  "cross_dataset_study_reference": {
+    "C gelombang 1": 0.61,
+    "D": 0.682,
+    "MFED": 0.581,
+    "dataset baru": 0.442,
+    "note": "macro-F1 dari studi lintas dataset (ciri presisi setengah)"
+  },
+  "results": {
+    "C gelombang 1": {
+      "n": 475,
+      "accuracy": 0.6694736842105263,
+      "macro_f1": 0.6096142470514948,
+      "balanced_accuracy": 0.60625,
+      "auc": 0.705952380952381,
+      "recall_fresh": 0.8,
+      "recall_not_fresh": 0.4125,
+      "fresh": 315,
+      "not_fresh": 160,
+      "precision": [
+        0.7283,
+        0.5116
+      ],
+      "f1": [
+        0.7625,
+        0.4567
+      ],
+      "confusion": [
+        [
+          252,
+          63
+        ],
+        [
+          94,
+          66
+        ]
+      ],
+      "predicted_not_fresh_share": 0.27157894736842103,
+      "majority": {
+        "accuracy": 0.6631578947368421,
+        "macro_f1": 0.3987341772151899
+      }
+    },
+    "D": {
+      "n": 2503,
+      "accuracy": 0.7463044346783859,
+      "macro_f1": 0.6819366224593182,
+      "balanced_accuracy": 0.6724569302586573,
+      "auc": 0.7747949486326924,
+      "recall_fresh": 0.47809278350515466,
+      "recall_not_fresh": 0.8668210770121598,
+      "fresh": 776,
+      "not_fresh": 1727,
+      "precision": [
+        0.6173,
+        0.7871
+      ],
+      "f1": [
+        0.5389,
+        0.825
+      ],
+      "confusion": [
+        [
+          371,
+          405
+        ],
+        [
+          230,
+          1497
+        ]
+      ],
+      "predicted_not_fresh_share": 0.7598881342389133,
+      "majority": {
+        "accuracy": 0.6899720335597284,
+        "macro_f1": 0.408274231678487
+      }
+    },
+    "MFED": {
+      "n": 4052,
+      "accuracy": 0.603405725567621,
+      "macro_f1": 0.580797623262088,
+      "balanced_accuracy": 0.5834893666980181,
+      "auc": 0.6155279982163102,
+      "recall_fresh": 0.6564559906940675,
+      "recall_not_fresh": 0.5105227427019687,
+      "fresh": 2579,
+      "not_fresh": 1473,
+      "precision": [
+        0.7013,
+        0.4591
+      ],
+      "f1": [
+        0.6781,
+        0.4834
+      ],
+      "confusion": [
+        [
+          1693,
+          886
+        ],
+        [
+          721,
+          752
+        ]
+      ],
+      "predicted_not_fresh_share": 0.40424481737413626,
+      "majority": {
+        "accuracy": 0.6364758144126358,
+        "macro_f1": 0.3889307796712411
+      }
+    },
+    "Dataset baru (tambahan)": {
+      "n": 814,
+      "accuracy": 0.5012285012285013,
+      "macro_f1": 0.44159908083265753,
+      "balanced_accuracy": 0.5223143700059973,
+      "auc": 0.5191581906186961,
+      "recall_fresh": 0.16473317865429235,
+      "recall_not_fresh": 0.8798955613577023,
+      "fresh": 431,
+      "not_fresh": 383,
+      "precision": [
+        0.6068,
+        0.4835
+      ],
+      "f1": [
+        0.2591,
+        0.6241
+      ],
+      "confusion": [
+        [
+          71,
+          360
+        ],
+        [
+          46,
+          337
+        ]
+      ],
+      "predicted_not_fresh_share": 0.8562653562653563,
+      "majority": {
+        "accuracy": 0.5294840294840295,
+        "macro_f1": 0.3461847389558233
+      }
+    }
+  },
+  "meaning": "Perkiraan kesegaran dari foto mata; bukan penentu keamanan pangan."
+}

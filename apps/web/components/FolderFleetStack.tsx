@@ -4,16 +4,16 @@ import gsap from "gsap";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Alert, Device, Shipment } from "@/lib/api";
-import { ago, batteryPct, conditionStatus, deviceStatus, link, numId, temp, type Status } from "@/lib/format";
+import { ago, batteryPct, conditionStatus, deviceStatus, isStale, link, numId, temp, type Status } from "@/lib/format";
 
 type FilterKey = "all" | "critical" | "warning" | "safe";
 
-export type FleetSheetTheme = "coral" | "amber" | "mint" | "ocean";
+export type FleetSheetTheme = "coral" | "amber" | "mint" | "ocean" | "slate";
 
 export function sheetThemeFor(status: Status, idx: number): FleetSheetTheme {
   if (status === "critical") return "coral";
   if (status === "warning") return "amber";
-  if (status === "offline") return "ocean";
+  if (status === "offline") return "slate";
   return idx % 2 === 0 ? "mint" : "ocean";
 }
 
@@ -21,25 +21,27 @@ function statusForFleetDevice(
   device: Device,
   activeShipmentsByDevice?: Map<string, Shipment>,
   alerts: Alert[] = [],
+  now = Date.now(),
 ): Status {
   const activeShipment = activeShipmentsByDevice?.get(device.id);
   if (activeShipment) {
-    const cond = conditionStatus(activeShipment, { alerts, device });
+    const cond = conditionStatus(activeShipment, { alerts, device }, now);
     if (cond) return cond;
   }
-  return deviceStatus(device);
+  return deviceStatus(device, now);
 }
 
 export function sortDevicesByPriority(
   devices: Device[],
   activeShipmentsByDevice?: Map<string, Shipment>,
   alerts: Alert[] = [],
+  now = Date.now(),
 ): Device[] {
   const rank: Record<Status, number> = { critical: 0, warning: 1, offline: 2, safe: 3 };
   return [...devices].sort((a, b) => {
     const diff =
-      rank[statusForFleetDevice(a, activeShipmentsByDevice, alerts)] -
-      rank[statusForFleetDevice(b, activeShipmentsByDevice, alerts)];
+      rank[statusForFleetDevice(a, activeShipmentsByDevice, alerts, now)] -
+      rank[statusForFleetDevice(b, activeShipmentsByDevice, alerts, now)];
     if (diff !== 0) return diff;
     return a.label.localeCompare(b.label, "id");
   });
@@ -80,41 +82,37 @@ export function FolderFleetStack({
   });
 
   const sorted = useMemo(
-    () => sortDevicesByPriority(devices, activeShipmentsByDevice, alerts),
-    [devices, activeShipmentsByDevice, alerts],
+    () => sortDevicesByPriority(devices, activeShipmentsByDevice, alerts, now),
+    [devices, activeShipmentsByDevice, alerts, now],
   );
 
   const statusByDevice = useMemo(() => {
     const map = new Map<string, Status>();
     for (const d of sorted) {
-      map.set(d.id, statusForFleetDevice(d, activeShipmentsByDevice, alerts));
+      map.set(d.id, statusForFleetDevice(d, activeShipmentsByDevice, alerts, now));
     }
     return map;
-  }, [sorted, activeShipmentsByDevice, alerts]);
+  }, [sorted, activeShipmentsByDevice, alerts, now]);
 
   const counts = useMemo(() => {
     let critical = 0;
     let warning = 0;
+    let offline = 0;
     let safe = 0;
     for (const d of sorted) {
-      const s = statusByDevice.get(d.id) ?? deviceStatus(d);
+      const s = statusByDevice.get(d.id) ?? deviceStatus(d, now);
       if (s === "critical") critical += 1;
       else if (s === "warning") warning += 1;
+      else if (s === "offline") offline += 1;
       else safe += 1;
     }
-    return { all: sorted.length, critical, warning, safe };
-  }, [sorted, statusByDevice]);
+    return { all: sorted.length, critical, warning, offline, safe };
+  }, [sorted, statusByDevice, now]);
 
   const filtered = useMemo(() => {
     if (filter === "all") return sorted;
-    if (filter === "safe") {
-      return sorted.filter((d) => {
-        const s = statusByDevice.get(d.id) ?? deviceStatus(d);
-        return s === "safe" || s === "offline";
-      });
-    }
-    return sorted.filter((d) => (statusByDevice.get(d.id) ?? deviceStatus(d)) === filter);
-  }, [sorted, filter, statusByDevice]);
+    return sorted.filter((d) => (statusByDevice.get(d.id) ?? deviceStatus(d, now)) === filter);
+  }, [sorted, filter, statusByDevice, now]);
 
   const pageSize = 4;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -380,15 +378,19 @@ export function FolderFleetStack({
             </div>
           ) : (
             visibleSlice.map((device, idx) => {
-              const status = statusByDevice.get(device.id) ?? deviceStatus(device);
+              const stale = isStale(device, now);
+              const status = statusByDevice.get(device.id) ?? deviceStatus(device, now);
               const theme = sheetThemeFor(status, idx);
               const shipment = activeShipmentsByDevice.get(device.id);
               const batt = batteryPct(device.batt_v);
               const isEjecting = ejectingId === device.id;
+              const lastAt = device.reading_at ?? device.last_seen_at;
               const titleText = shipment ? shipment.product_name : device.label;
-              const routeText = shipment
-                ? `${shipment.origin} menuju ${shipment.destination}`
-                : `${device.label}, siaga di gudang`;
+              const routeText = stale
+                ? `Offline · Terakhir ${ago(lastAt, now)}`
+                : shipment
+                  ? `${shipment.origin} menuju ${shipment.destination}`
+                  : `${device.label}, siaga di gudang`;
 
               return (
                 <button
@@ -399,21 +401,23 @@ export function FolderFleetStack({
                   onMouseEnter={() => setHoveredId(device.id)}
                   onFocus={() => setHoveredId(device.id)}
                   onClick={() => triggerPullOut(device.id)}
-                  aria-label={`Buka berkas ${device.label}, suhu ${temp(device.temp_c)}`}
+                  aria-label={`Buka berkas ${device.label}, ${stale ? `offline, terakhir ${ago(lastAt, now)}` : `suhu ${temp(device.temp_c)}`}`}
                 >
                   <div className="file-top-row">
                     <span className="file-id-cluster">
                       <span className="file-code">{device.device_id}</span>
                       <span className="file-name">{titleText}</span>
                     </span>
-                    <span className="file-temp">{temp(device.temp_c)}</span>
+                    <span className={`file-temp${stale ? " is-offline" : ""}`}>
+                      {stale ? `Offline (${temp(device.temp_c)})` : temp(device.temp_c)}
+                    </span>
                   </div>
 
                   <div className="file-peek-body">
                     <div className="file-peek-row">
                       <span className="file-peek-route">{routeText}</span>
                       <span className="file-peek-right">
-                        <span className="file-peek-eta">{ago(device.last_seen_at, now)}</span>
+                        <span className="file-peek-eta">Terakhir {ago(lastAt, now)}</span>
                         <span className="file-peek-icon" aria-hidden="true">
                           <ArrowUpRight size={13} strokeWidth={2.4} />
                         </span>
@@ -425,7 +429,7 @@ export function FolderFleetStack({
                         <span className="file-stat-k">Rentang ideal</span>
                         <span className="file-stat-v">
                           {device.temp_min_c != null && device.temp_max_c != null
-                            ? `${numId(device.temp_min_c, 0)} hingga ${numId(device.temp_max_c, 0)} \u00b0C`
+                            ? `${numId(device.temp_min_c, 0)} hingga ${numId(device.temp_max_c, 0)} °C`
                             : "Belum diatur"}
                         </span>
                       </div>
@@ -437,7 +441,7 @@ export function FolderFleetStack({
                       </div>
                       <div className="file-stat-pill">
                         <span className="file-stat-k">Jaringan</span>
-                        <span className="file-stat-v">{link(device.link_type)}</span>
+                        <span className="file-stat-v">{stale ? "Terputus" : link(device.link_type)}</span>
                       </div>
                     </div>
                   </div>
@@ -487,14 +491,20 @@ export function FolderFleetStack({
               </div>
               <div className="flap-sub-line">
                 {hoveredDevice
-                  ? hoveredShip
-                    ? `${hoveredShip.origin} menuju ${hoveredShip.destination}`
-                    : `Kode ${hoveredDevice.device_id}, ${link(hoveredDevice.link_type)}`
-                  : `${counts.critical} kritis, ${counts.warning} waspada, ${counts.safe} aman`}
+                  ? isStale(hoveredDevice, now)
+                    ? `Terputus, terakhir ${ago(hoveredDevice.reading_at ?? hoveredDevice.last_seen_at, now)}`
+                    : hoveredShip
+                      ? `${hoveredShip.origin} menuju ${hoveredShip.destination}`
+                      : `Kode ${hoveredDevice.device_id}, ${link(hoveredDevice.link_type)}`
+                  : `${counts.critical} kritis, ${counts.warning} waspada, ${counts.offline} offline, ${counts.safe} aman`}
               </div>
             </div>
             <div className="flap-right-badge">
-              {hoveredDevice ? temp(hoveredDevice.temp_c) : `${devices.length} unit`}
+              {hoveredDevice
+                ? isStale(hoveredDevice, now)
+                  ? "Offline"
+                  : temp(hoveredDevice.temp_c)
+                : `${devices.length} unit`}
             </div>
           </div>
         </div>

@@ -1,59 +1,187 @@
 "use client";
 
-import { Camera, Check, Copy, Link2 } from "lucide-react";
-import type { FormEvent } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  Info,
+  Link2,
+} from "lucide-react";
 import { useState } from "react";
-import { api, apiUrl, type PhotoLink, type QualityCheck, type Shipment } from "@/lib/api";
+import { AiInfo } from "@/components/AiInfo";
+import { PhotoCapture } from "@/components/PhotoCapture";
+import { useShelfLife } from "@/components/ShelfLifePanel";
+import {
+  api,
+  apiUrl,
+  type PhotoLink,
+  type QualityCheck,
+  type ShelfLife,
+  type Shipment,
+} from "@/lib/api";
 import { stamp } from "@/lib/format";
+import {
+  checkDiscrepancy,
+  compareFreshness,
+  describeFreshness,
+  type FreshnessTone,
+  photoUploadErrorMessage,
+} from "@/lib/freshness";
 import { usePoll } from "@/lib/usePoll";
 
-const CLASSES: Record<string, string> = {
-  sangat_segar: "Sangat segar",
-  segar: "Segar",
-  tidak_segar: "Tidak segar",
-};
+export function useQualityChecks(shipmentId: string | undefined) {
+  const local = !shipmentId || shipmentId.startsWith("mock-");
+  return usePoll(
+    () =>
+      local
+        ? Promise.resolve<QualityCheck[]>([])
+        : api<QualityCheck[]>(`/shipments/${encodeURIComponent(shipmentId)}/quality-checks`),
+    10_000,
+    [shipmentId],
+  );
+}
 
-export function ShipmentQuality({ shipment, canEdit }: { shipment: Shipment; canEdit: boolean }) {
+export type QualityChecksPoll = ReturnType<typeof useQualityChecks>;
+
+function pillToneClass(tone: FreshnessTone): string {
+  if (tone === "safe") return "is-safe";
+  if (tone === "warning") return "is-warning";
+  if (tone === "critical") return "is-critical";
+  return "";
+}
+
+function FreshnessResult({
+  check,
+  stage,
+  path,
+}: {
+  check: QualityCheck;
+  stage: "before" | "after";
+  path: string;
+}) {
+  const desc = describeFreshness(check);
+  const alt =
+    stage === "before"
+      ? "Foto close-up mata ikan sebelum pengiriman"
+      : "Foto close-up mata ikan sesudah pengiriman";
+
+  return (
+    <figure className="freshness-result">
+      {/* Protected image is served by the same-origin API with the session cookie. */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={apiUrl(`${path}/quality-checks/${check.id}/photo`)} alt={alt} loading="lazy" />
+
+      <figcaption className="freshness-caption">
+        {desc.mode === "off" ? (
+          <p className="freshness-off-note">
+            Penilaian visual belum aktif. Foto tetap disimpan sebagai bukti pengiriman.
+          </p>
+        ) : (
+          <div className="freshness-metrics">
+            <div className="freshness-badge-row">
+              <span className={`status-pill ${pillToneClass(desc.tone)}`}>{desc.label}</span>
+              {desc.low && <span className="chip is-warning-chip">Keyakinan rendah</span>}
+            </div>
+
+            {desc.confidencePct !== null && (
+              <div className="freshness-conf">
+                <div className="freshness-conf-head">
+                  <span className="muted">Keyakinan</span>
+                  <strong className="num">{desc.confidencePct}%</strong>
+                </div>
+                <div
+                  className={`freshness-bar ${pillToneClass(desc.tone)}`}
+                  role="progressbar"
+                  aria-label="Keyakinan penilaian visual"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={desc.confidencePct}
+                >
+                  <span style={{ width: `${desc.confidencePct}%` }} />
+                </div>
+              </div>
+            )}
+
+            {desc.low && (
+              <p className="freshness-low-hint">
+                Ambil foto ulang dengan cahaya dan fokus yang lebih baik.
+              </p>
+            )}
+          </div>
+        )}
+
+        <div className="freshness-stamp">Diunggah {stamp(check.created_at)}</div>
+      </figcaption>
+    </figure>
+  );
+}
+
+export function ShipmentQuality({
+  shipment,
+  canEdit,
+  checks: sharedChecks,
+  shelfLife: sharedShelfLife,
+}: {
+  shipment: Shipment;
+  canEdit: boolean;
+  checks?: QualityChecksPoll;
+  shelfLife?: ShelfLife | null;
+}) {
   const path = `/shipments/${shipment.id}`;
-  const checks = usePoll(() => api<QualityCheck[]>(`${path}/quality-checks`), 10_000, [path]);
+  const ownChecks = useQualityChecks(sharedChecks ? undefined : shipment.id);
+  const checks = sharedChecks ?? ownChecks;
+
+  const ownShelf = useShelfLife(sharedShelfLife !== undefined ? undefined : shipment.id);
+  const shelfLife = sharedShelfLife !== undefined ? sharedShelfLife : ownShelf.data;
+
   const [url, setUrl] = useState("");
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [linkError, setLinkError] = useState("");
+  const [linkBusy, setLinkBusy] = useState(false);
 
-  async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const file = new FormData(form).get("photo");
-    if (!(file instanceof File) || !file.size) return;
-    setBusy(true);
-    setError("");
+  const list = checks.data ?? [];
+  const beforePhotos = list.filter((item) => item.stage === "before");
+  const afterPhotos = list.filter((item) => item.stage === "after");
+  const latestBefore = beforePhotos.at(-1);
+  const latestAfter = afterPhotos.at(-1);
+
+  const comparison =
+    latestBefore && latestAfter ? compareFreshness(latestBefore, latestAfter) : null;
+  const discrepancy = checkDiscrepancy(latestAfter, shelfLife);
+
+  async function upload(file: File) {
+    setUploadBusy(true);
+    setUploadError("");
     try {
       await api<QualityCheck>(`${path}/quality-checks`, {
         method: "POST",
         headers: { "Content-Type": file.type },
         body: file,
       });
-      form.reset();
-      checks.refresh();
+      await checks.refresh();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Foto belum dapat disimpan.");
+      setUploadError(photoUploadErrorMessage(failure, "shipment"));
+      throw failure;
     } finally {
-      setBusy(false);
+      setUploadBusy(false);
     }
   }
 
   async function createLink() {
-    setBusy(true);
-    setError("");
+    setLinkBusy(true);
+    setLinkError("");
     setCopied(false);
     try {
       const link = await api<PhotoLink>(`${path}/photo-links`, { method: "POST" });
       setUrl(new URL(link.url, window.location.origin).href);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Tautan belum dapat dibuat.");
+      setLinkError(failure instanceof Error ? failure.message : "Tautan belum dapat dibuat.");
     } finally {
-      setBusy(false);
+      setLinkBusy(false);
     }
   }
 
@@ -71,9 +199,12 @@ export function ShipmentQuality({ shipment, canEdit }: { shipment: Shipment; can
   return (
     <section className="surface-card is-stack" aria-labelledby="quality-heading">
       <div className="card-header" style={{ marginBottom: 0 }}>
-        <h2 id="quality-heading" className="card-title">
-          Foto kesegaran ikan
-        </h2>
+        <div className="card-title-row">
+          <h2 id="quality-heading" className="card-title">
+            Foto kesegaran ikan
+          </h2>
+          <AiInfo kind="vision" />
+        </div>
         <span className="chip">Inspeksi Visual</span>
       </div>
 
@@ -83,35 +214,90 @@ export function ShipmentQuality({ shipment, canEdit }: { shipment: Shipment; can
         </div>
       )}
 
+      {comparison && (
+        <div className={`freshness-compare ${pillToneClass(comparison.tone)}`}>
+          <div className="freshness-compare-head">
+            <span className="fact-label">Perbandingan sebelum dan sesudah</span>
+            <span className={`status-pill ${pillToneClass(comparison.tone)}`}>
+              <span>{comparison.beforeLabel}</span>
+              <ArrowRight size={13} aria-hidden="true" />
+              <span>{comparison.afterLabel}</span>
+            </span>
+          </div>
+          <p className="freshness-compare-summary">{comparison.summary}</p>
+        </div>
+      )}
+
+      {discrepancy && (
+        <div
+          className={`note-box ${discrepancy.tone === "warning" ? "is-warning" : "is-info"} freshness-discrepancy`}
+          role="status"
+        >
+          <div className="freshness-discrepancy-body">
+            <span className="freshness-discrepancy-icon" aria-hidden="true">
+              {discrepancy.tone === "warning" ? <AlertTriangle size={18} /> : <Info size={18} />}
+            </span>
+            <div>
+              <b>{discrepancy.title}</b>
+              <span>{discrepancy.message}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="shipment-photos">
-        {(["before", "after"] as const).map((stage) => {
-          const photo = checks.data?.filter((item) => item.stage === stage).at(-1);
-          const title = stage === "before" ? "Sebelum pengiriman" : "Sesudah pengiriman";
+        {(
+          [
+            { stage: "before" as const, title: "Sebelum pengiriman", items: beforePhotos },
+            { stage: "after" as const, title: "Sesudah pengiriman", items: afterPhotos },
+          ] as const
+        ).map(({ stage, title, items }) => {
+          const latest = items.at(-1);
+          const older = items.slice(0, -1).reverse();
           return (
-            <div key={stage} className="inner-panel">
-              <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>{title}</h3>
-              {photo ? (
-                <figure>
-                  {/* Protected image is served by the same-origin API with the session cookie. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={apiUrl(`${path}/quality-checks/${photo.id}/photo`)} alt={title} loading="lazy" />
-                  <figcaption className="muted" style={{ fontSize: 12.5, marginTop: 8, lineHeight: 1.5 }}>
-                    <div>Diunggah {stamp(photo.created_at)}</div>
-                    {photo.freshness_class && photo.confidence != null ? (
-                      <div style={{ marginTop: 4, color: "var(--ink-primary)", fontWeight: 600 }}>
-                        {CLASSES[photo.freshness_class] ?? photo.freshness_class}, keyakinan{" "}
-                        {(100 * photo.confidence).toFixed(0)}%.
-                        {photo.low_confidence && (
-                          <span style={{ color: "var(--color-warning)" }}> Keyakinan rendah.</span>
-                        )}
-                      </div>
-                    ) : (
-                      <div>Klasifikasi belum tersedia.</div>
-                    )}
-                  </figcaption>
-                </figure>
+            <div key={stage} className="inner-panel freshness-stage-card">
+              <div className="freshness-stage-head">
+                <h3>{title}</h3>
+                {items.length > 0 && <span className="chip num">{items.length} foto</span>}
+              </div>
+
+              {latest ? (
+                <>
+                  <FreshnessResult check={latest} stage={stage} path={path} />
+                  {older.length > 0 && (
+                    <details className="photo-history">
+                      <summary className="photo-history-summary">
+                        <span>Riwayat foto ({items.length})</span>
+                        <ChevronDown size={14} className="photo-history-chevron" aria-hidden="true" />
+                      </summary>
+                      <ul className="photo-history-list">
+                        {older.map((item) => {
+                          const itemDesc = describeFreshness(item);
+                          return (
+                            <li key={item.id} className="photo-history-item">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={apiUrl(`${path}/quality-checks/${item.id}/photo`)}
+                                alt={`Riwayat ${title.toLowerCase()} ${stamp(item.created_at)}`}
+                                loading="lazy"
+                              />
+                              <div className="photo-history-meta">
+                                <span>{stamp(item.created_at)}</span>
+                                <span className="muted">
+                                  {itemDesc.mode === "off"
+                                    ? "Bukti pengiriman"
+                                    : `${itemDesc.label}${itemDesc.confidencePct !== null ? ` (${itemDesc.confidencePct}%)` : ""}`}
+                                </span>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </details>
+                  )}
+                </>
               ) : (
-                <p className="muted" style={{ fontSize: 13 }}>
+                <p className="muted" style={{ fontSize: 13, margin: 0 }}>
                   {checks.data ? "Belum ada foto yang diunggah." : "Memuat foto..."}
                 </p>
               )}
@@ -120,36 +306,47 @@ export function ShipmentQuality({ shipment, canEdit }: { shipment: Shipment; can
         })}
       </div>
 
-      {checks.data?.some((item) => item.freshness_class) && (
-        <p className="muted" style={{ fontSize: 12.5 }}>
-          Model dilatih dengan dataset yang berbeda dari kondisi lokal. Hasil memberikan indikasi kesegaran.
-        </p>
-      )}
-
-      {error && (
-        <div className="note-box is-error" role="alert">
-          {error}
-        </div>
-      )}
+      <p className="muted" style={{ fontSize: 12.5, lineHeight: 1.5, margin: 0 }}>
+        Perkiraan visual berbasis hari penyimpanan, belum divalidasi uji organoleptik. Ini indikasi, bukan kepastian.
+      </p>
 
       {canEdit && (
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 14 }}>
+        <div className="quality-actions">
           {shipment.status === "active" && (
-            <form onSubmit={upload} style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 10, flex: "1 1 280px" }}>
-              <label className="field-group" style={{ marginBottom: 0, flex: "1 1 220px" }}>
-                <span className="field-label">Foto mata ikan sebelum pengiriman</span>
-                <input name="photo" type="file" className="field-input" accept="image/jpeg,image/png,image/webp" required />
-              </label>
-              <button className="btn-pill-primary is-sm" type="submit" disabled={busy}>
-                <Camera size={14} />
-                <span>Simpan foto</span>
-              </button>
-            </form>
+            <div className="inner-panel quality-upload-box">
+              <div className="quality-upload-head">
+                <h3>Unggah foto sebelum pengiriman</h3>
+                <p className="muted">
+                  Dokumentasikan satu mata ikan sebelum boks ditutup dan berangkat.
+                </p>
+              </div>
+              <PhotoCapture
+                onSubmit={upload}
+                busy={uploadBusy}
+                error={uploadError}
+                submitLabel="Simpan foto"
+                stageLabel="foto mata ikan sebelum pengiriman"
+              />
+            </div>
           )}
-          <button type="button" className="btn-ghost" disabled={busy} onClick={createLink}>
-            <Link2 size={14} />
-            <span>Buat tautan unggah untuk sopir</span>
-          </button>
+
+          <div className="quality-link-row">
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={linkBusy}
+              onClick={createLink}
+            >
+              <Link2 size={14} aria-hidden="true" />
+              <span>{linkBusy ? "Membuat tautan..." : "Buat tautan unggah untuk sopir"}</span>
+            </button>
+          </div>
+
+          {linkError && (
+            <div className="note-box is-error" role="alert">
+              {linkError}
+            </div>
+          )}
         </div>
       )}
 

@@ -45,7 +45,16 @@ const DONUT_COLORS = ["#68e4d4", "#c6f37f", "#f4c85d", "#f06c64", "#9dbce0"];
 const PERIOD_OPTIONS = [
   { value: "1h" as const, label: "1 Jam" },
   { value: "24h" as const, label: "24 Jam" },
-  { value: "forecast" as const, label: "1 Jam Lagi" },
+  {
+    value: "forecast" as const,
+    label: (
+      <span className="seg-label-ai">
+        <span>Prediksi 1 jam</span>
+        <span className="ai-chip-xs">AI</span>
+      </span>
+    ),
+    ariaLabel: "Prediksi 1 jam (AI)",
+  },
 ] as const;
 
 function useAnimatedNumber(target: number | null, duration = 0.45): number | null {
@@ -245,14 +254,14 @@ export default function DashboardPage() {
           bars.push({
             label: "+30m",
             val: f30.predicted_c,
-            note: `Perkiraan 30 menit ke depan untuk pukul ${clockShort(f30.target_ts)}`,
+            note: "Perkiraan suhu 30 menit ke depan",
           });
         }
         if (f60) {
           bars.push({
             label: "+60m",
             val: f60.predicted_c,
-            note: `Perkiraan 60 menit ke depan untuk pukul ${clockShort(f60.target_ts)}`,
+            note: "Perkiraan suhu 60 menit ke depan",
           });
         }
       }

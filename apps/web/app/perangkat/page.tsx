@@ -1,8 +1,8 @@
 "use client";
 
-import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AdminEditor } from "@/components/AdminEditor";
 import { AppShell } from "@/components/AppShell";
 import { SignalBars } from "@/components/SignalBars";
@@ -19,6 +19,8 @@ export default function PerangkatPage() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<RegisteredDevice | null>(null);
+  const [copied, setCopied] = useState(false);
+  const keyInputRef = useRef<HTMLInputElement>(null);
   const canEdit = session()?.user.role !== "viewer";
   const rows = data ?? [];
   const editing = editor && editor !== "new" ? editor : null;
@@ -26,8 +28,35 @@ export default function PerangkatPage() {
   function open(target: Device | "new") {
     setFailure("");
     setCreated(null);
+    setCopied(false);
     setLinkType(target === "new" ? "cellular" : target.link_type);
     setEditor(target);
+  }
+
+  async function copyDeviceKey() {
+    if (!created) return;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(created.device_key);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2400);
+        return;
+      }
+    } catch {
+      /* fallback to input selection below */
+    }
+    const input = keyInputRef.current;
+    if (input) {
+      input.focus();
+      input.select();
+      try {
+        document.execCommand("copy");
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2400);
+      } catch {
+        /* input remains selected so user can press Ctrl+C */
+      }
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -188,19 +217,44 @@ export default function PerangkatPage() {
                 <div>
                   <b>Perangkat {created.device_id} terdaftar</b>
                   <span>
-                    Simpan kunci di bawah ke firmware perangkat. Perangkat mengirimkannya sebagai header X-Device-Key setiap kali mengirim data.
+                    Simpan kunci di bawah untuk perangkat Anda. Kunci ini hanya ditampilkan sekali agar tetap aman.
                   </span>
                 </div>
               </div>
-              <label className="field-group">
-                <span>Kunci perangkat</span>
-                <input
-                  readOnly
-                  className="field-input num"
-                  value={created.device_key}
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-              </label>
+              <div className="field-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="created-device-key">Kunci perangkat</label>
+                <div className="device-key-row">
+                  <input
+                    id="created-device-key"
+                    ref={keyInputRef}
+                    readOnly
+                    className="field-input num"
+                    value={created.device_key}
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <button type="button" className="btn-ghost" onClick={copyDeviceKey}>
+                    {copied ? <Check size={15} /> : <Copy size={15} />}
+                    <span>{copied ? "Tersalin" : "Salin kunci"}</span>
+                  </button>
+                </div>
+                <span className="field-hint" aria-live="polite">
+                  {copied
+                    ? "Kunci perangkat disalin ke clipboard."
+                    : "Klik Salin kunci atau pilih teks untuk menyalin."}
+                </span>
+              </div>
+              <div className="note-box">
+                <div>
+                  <b>Belum punya perangkat fisik? Coba lewat Simulasi</b>
+                  <span>
+                    Anda bisa langsung menguji pemantauan suhu dan peringatan tanpa menunggu sensor terpasang.{" "}
+                    <Link href="/simulasi/" className="text-link" style={{ display: "inline-flex" }}>
+                      <Zap size={13} />
+                      <span>Buka Simulasi</span>
+                    </Link>
+                  </span>
+                </div>
+              </div>
               <button type="button" className="btn-pill-primary" onClick={() => setEditor(null)}>
                 Selesai
               </button>

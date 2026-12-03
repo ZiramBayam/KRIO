@@ -88,16 +88,22 @@ export const SHIPMENT_STATUS_LABEL: Record<string, string> = {
   aborted: "Dibatalkan",
 };
 
-export function shipmentStatus(s: Shipment): Status {
-  const v = s.status.toLowerCase();
-  if (["aborted", "failed", "cancelled", "canceled"].includes(v)) return "critical";
-  if (["completed", "done", "finished"].includes(v)) return "safe";
-  if (["active", "in_transit", "ongoing", "running"].includes(v)) return "warning";
-  return "offline";
+export function lifecycleLabel(s: Shipment): string {
+  return SHIPMENT_STATUS_LABEL[s.status.toLowerCase()] ?? s.status;
 }
 
-export function shipmentStatusLabel(s: Shipment) {
-  return SHIPMENT_STATUS_LABEL[s.status.toLowerCase()] ?? s.status;
+export function conditionStatus(
+  s: Shipment,
+  ctx: { alerts: Alert[]; device?: Device },
+): Status | null {
+  if (!isActiveShipment(s)) return null;
+  const activeAlerts = ctx.alerts.filter(
+    (a) => a.resolved_at == null && a.shipment_id === s.id,
+  );
+  if (activeAlerts.some((a) => a.severity === "critical")) return "critical";
+  if (activeAlerts.some((a) => a.severity === "warning")) return "warning";
+  if (ctx.device?.status === "offline") return "offline";
+  return "safe";
 }
 
 export function isActiveShipment(s: Shipment) {

@@ -2,19 +2,20 @@
 
 import { ChevronRight, Plus, RefreshCw, Truck } from "lucide-react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { AdminEditor } from "@/components/AdminEditor";
 import { AppShell } from "@/components/AppShell";
 import { RouteLine } from "@/components/RouteLine";
 import { SegmentedControl } from "@/components/SegmentedControl";
+import { ShipmentForm } from "@/components/ShipmentForm";
 import { StatusBadge } from "@/components/StatusBadge";
-import { api, session, type Device, type Product, type Shipment } from "@/lib/api";
+import { api, session, type Alert, type Device, type Product, type Shipment } from "@/lib/api";
 import {
   clockShort,
+  conditionStatus,
   isActiveShipment,
+  lifecycleLabel,
   SHIPMENT_STATUS_LABEL,
-  shipmentStatus,
-  shipmentStatusLabel,
   stamp,
 } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
@@ -23,70 +24,28 @@ export default function ShipmentsPage() {
   const shipments = usePoll(() => api<Shipment[]>("/shipments"), 10000);
   const devices = usePoll(() => api<Device[]>("/devices"), 10000);
   const products = usePoll(() => api<Product[]>("/products"), 30000);
-  const [busy, setBusy] = useState(false);
+  const alerts = usePoll(() => api<Alert[]>("/alerts?status=active"), 10000);
   const [syncing, setSyncing] = useState(false);
   const canEdit = session()?.user.role !== "viewer";
   const [editor, setEditor] = useState(false);
-  const [origin, setOrigin] = useState("");
-  const [destination, setDestination] = useState("");
-  const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<string>("all");
 
-  const rows = shipments.data ?? [];
-  const available = (devices.data ?? []).filter(
-    (d) => !rows.some((s) => s.device_id === d.id && isActiveShipment(s)),
-  );
-  const ready =
-    !!shipments.data &&
-    !!devices.data &&
-    !!products.data &&
-    !shipments.error &&
-    !devices.error &&
-    !products.error;
+  const rows = useMemo(() => shipments.data ?? [], [shipments.data]);
+  const activeAlerts = useMemo(() => alerts.data ?? [], [alerts.data]);
+  const activeShipments = useMemo(() => rows.filter(isActiveShipment), [rows]);
+  const devicesById = useMemo(() => {
+    const map = new Map<string, Device>();
+    for (const d of devices.data ?? []) map.set(d.id, d);
+    return map;
+  }, [devices.data]);
 
   function manualRefresh() {
     setSyncing(true);
     shipments.refresh();
     devices.refresh();
+    alerts.refresh();
     window.setTimeout(() => setSyncing(false), 600);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready) {
-      setFailure("Tunggu hingga data server selesai dimuat.");
-      return;
-    }
-    const form = new FormData(event.currentTarget);
-    setBusy(true);
-    setFailure("");
-    try {
-      const created = await api<Shipment>("/shipments", {
-        method: "POST",
-        body: JSON.stringify({
-          device_id: form.get("device"),
-          product_id: form.get("product"),
-          origin: origin.trim(),
-          destination: destination.trim(),
-        }),
-      });
-      setEditor(false);
-      setStatus("all");
-      setMessage(`Pengiriman ${created.product_name} dari ${created.origin} dimulai.`);
-      shipments.refresh();
-      devices.refresh();
-    } catch (error) {
-      setFailure(
-        error instanceof Error && error.message.includes("active shipment")
-          ? "Perangkat ini sudah memiliki pengiriman aktif."
-          : error instanceof Error
-            ? error.message
-            : "Pengiriman belum dapat dimulai.",
-      );
-    } finally {
-      setBusy(false);
-    }
   }
 
   const statuses = Array.from(new Set(rows.map((s) => s.status)));
@@ -116,16 +75,7 @@ export default function ShipmentsPage() {
             </button>
           )}
           {canEdit && (
-            <button
-              type="button"
-              className="btn-pill-primary"
-              onClick={() => {
-                setFailure("");
-                setOrigin("");
-                setDestination("");
-                setEditor(true);
-              }}
-            >
+            <button type="button" className="btn-pill-primary" onClick={() => setEditor(true)}>
               <Plus size={15} />
               <span>Mulai pengiriman</span>
             </button>
@@ -134,7 +84,7 @@ export default function ShipmentsPage() {
       </div>
 
       {message && (
-        <div className="note-box is-info" role="status">
+        <div className="note-box is-info" role="status" aria-live="polite">
           {message}
         </div>
       )}
@@ -156,6 +106,9 @@ export default function ShipmentsPage() {
               <b>Pengiriman belum bisa dimuat</b>
               <span>{shipments.error}</span>
             </div>
+            <button type="button" className="btn-ghost is-sm" onClick={manualRefresh}>
+              Coba lagi
+            </button>
           </div>
         )}
 
@@ -165,139 +118,85 @@ export default function ShipmentsPage() {
           <div className="note-box">
             <div>
               <b>Belum ada pengiriman</b>
-              <span>Pengiriman yang tercatat akan muncul di sini.</span>
+              <span>
+                {canEdit
+                  ? "Klik tombol Mulai pengiriman untuk mencatat perjalanan pertama."
+                  : "Pengiriman yang tercatat akan muncul di sini."}
+              </span>
             </div>
           </div>
         )}
 
         {list.length > 0 && (
           <div className="bento-grid-2">
-            {list.map((s) => (
-              <Link
-                key={s.id}
-                href={`/shipments/detail/?id=${encodeURIComponent(s.id)}`}
-                className="inner-panel shipment-card-link"
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                    <span className="sub-tile">
-                      <Truck size={15} />
-                    </span>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink-primary)" }}>{s.product_name}</div>
-                      <div className="muted" style={{ fontSize: 12.5 }}>
-                        Boks {s.device_label}
+            {list.map((s) => {
+              const cond = conditionStatus(s, {
+                alerts: activeAlerts,
+                device: devicesById.get(s.device_id),
+              });
+              return (
+                <Link
+                  key={s.id}
+                  href={`/shipments/detail/?id=${encodeURIComponent(s.id)}`}
+                  className="inner-panel shipment-card-link"
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                      <span className={`sub-tile${cond ? ` is-${cond}` : ""}`}>
+                        <Truck size={15} />
+                      </span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink-primary)" }}>{s.product_name}</div>
+                        <div className="muted" style={{ fontSize: 12.5 }}>
+                          Perangkat: {s.device_label}
+                        </div>
+                        {s.handler_name && (
+                          <div className="muted" style={{ fontSize: 12.5 }}>
+                            Penanggung jawab: {s.handler_name}
+                          </div>
+                        )}
                       </div>
                     </div>
+                    <div className="shipment-badge-row">
+                      <span className="chip">{lifecycleLabel(s)}</span>
+                      {cond && <StatusBadge status={cond} />}
+                    </div>
                   </div>
-                  <StatusBadge status={shipmentStatus(s)} />
-                </div>
 
-                <RouteLine origin={s.origin} destination={s.destination} />
+                  <RouteLine origin={s.origin} destination={s.destination} />
 
-                <div className="shipment-card-foot">
-                  <span className="muted">
-                    {shipmentStatusLabel(s)}, mulai {stamp(s.started_at)}
-                  </span>
-                  <span className="shipment-card-cta">
-                    <span>Lihat detail</span>
-                    <ChevronRight size={14} className="shipment-card-chev" />
-                  </span>
-                </div>
-              </Link>
-            ))}
+                  <div className="shipment-card-foot">
+                    <span className="muted">Mulai {stamp(s.started_at)}</span>
+                    <span className="shipment-card-cta">
+                      <span>Lihat detail</span>
+                      <ChevronRight size={14} className="shipment-card-chev" />
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>
 
       {editor && (
         <AdminEditor title="Mulai pengiriman" onClose={() => setEditor(false)}>
-          <form onSubmit={submit} style={{ display: "grid", gap: 12 }}>
-            <p className="muted" style={{ fontSize: 13 }}>
-              Rentang suhu produk menjadi batas peringatan selama pengiriman berjalan.
-            </p>
-            {(!shipments.data || !devices.data) && !shipments.error && !devices.error && (
-              <div className="note-box" role="status">
-                Memuat perangkat dan pengiriman dari server...
-              </div>
-            )}
-            {(devices.error || shipments.error) && (
-              <div className="note-box is-error" role="alert">
-                Data server belum dapat dimuat. Tunggu pembaruan sebelum memulai pengiriman.
-              </div>
-            )}
-            {ready && available.length === 0 && (
-              <div className="note-box">
-                Tidak ada perangkat tersedia. Semua perangkat terdaftar sedang memiliki pengiriman aktif.
-              </div>
-            )}
-            <label className="field-group">
-              <span>Perangkat boks pendingin</span>
-              <select autoFocus required name="device" className="field-input" defaultValue="" disabled={!ready}>
-                <option value="" disabled>
-                  Pilih perangkat
-                </option>
-                {available.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.label} ({d.device_id})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field-group">
-              <span>Komoditas produk</span>
-              <select required name="product" className="field-input" defaultValue="" disabled={!ready}>
-                <option value="" disabled>
-                  Pilih produk
-                </option>
-                {(products.data ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} (ideal {p.temp_min_c} hingga {p.temp_max_c} °C)
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field-group">
-              <span>Kota asal</span>
-              <input
-                required
-                className="field-input"
-                value={origin}
-                maxLength={160}
-                placeholder="Misal: Cilacap"
-                onChange={(e) => setOrigin(e.target.value)}
-              />
-            </label>
-            <label className="field-group">
-              <span>Kota tujuan</span>
-              <input
-                required
-                className="field-input"
-                value={destination}
-                maxLength={160}
-                placeholder="Misal: Muara Baru"
-                onChange={(e) => setDestination(e.target.value)}
-              />
-            </label>
-            {origin.trim() && destination.trim() && (
-              <div className="inner-panel">
-                <RouteLine origin={origin.trim()} destination={destination.trim()} />
-              </div>
-            )}
-            {failure && (
-              <div className="note-box is-error" role="alert">
-                {failure}
-              </div>
-            )}
-            <button
-              type="submit"
-              className="btn-pill-primary"
-              style={{ marginTop: 6 }}
-              disabled={!ready || available.length === 0 || busy}
-            >
-              {busy ? "Memulai..." : "Mulai pengiriman"}
-            </button>
-          </form>
+          <ShipmentForm
+            devices={devices.data ?? []}
+            products={products.data ?? []}
+            activeShipments={activeShipments}
+            loading={!shipments.data || !devices.data || !products.data}
+            loadError={shipments.error || devices.error || products.error}
+            onCancel={() => setEditor(false)}
+            onCreated={(created) => {
+              setEditor(false);
+              setStatus("all");
+              setMessage(`Pengiriman ${created.product_name} ke ${created.destination} dimulai.`);
+              shipments.refresh();
+              devices.refresh();
+              alerts.refresh();
+            }}
+          />
         </AdminEditor>
       )}
     </AppShell>

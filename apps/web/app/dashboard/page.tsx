@@ -3,24 +3,25 @@
 import gsap from "gsap";
 import {
   AlertTriangle,
-  Box,
   ChevronDown,
   ChevronRight,
   Plus,
   RefreshCw,
   Thermometer,
   Truck,
-  X,
   Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AdminEditor } from "@/components/AdminEditor";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { FileDossierModal } from "@/components/FileDossierModal";
 import { FolderFleetStack, sortDevicesByPriority } from "@/components/FolderFleetStack";
+import { OnboardingChecklist } from "@/components/OnboardingChecklist";
 import { SegmentedControl } from "@/components/SegmentedControl";
+import { ShipmentForm } from "@/components/ShipmentForm";
 import {
   api,
   session,
@@ -31,7 +32,7 @@ import {
   type Reading,
   type Shipment,
 } from "@/lib/api";
-import { ago, clockShort, deviceStatus, isActiveShipment, KIND_LABEL, numId, temp } from "@/lib/format";
+import { ago, clockShort, conditionStatus, deviceStatus, isActiveShipment, KIND_LABEL, numId, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 type ChartPeriod = "1h" | "24h" | "forecast";
@@ -100,8 +101,6 @@ export default function DashboardPage() {
   const [donutMode, setDonutMode] = useState<DonutMode>("status");
   const [activeDonutIdx, setActiveDonutIdx] = useState<number | null>(null);
   const [newShipOpen, setNewShipOpen] = useState(false);
-  const [shipBusy, setShipBusy] = useState(false);
-  const [shipError, setShipError] = useState("");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -118,7 +117,6 @@ export default function DashboardPage() {
     window.setTimeout(() => setToastMsg((curr) => (curr === msg ? null : curr)), 2800);
   }
 
-  const devices = useMemo(() => sortDevicesByPriority(devicesPoll.data ?? []), [devicesPoll.data]);
   const shipments = useMemo(() => shipmentsPoll.data ?? [], [shipmentsPoll.data]);
   const activeShipments = useMemo(() => shipments.filter(isActiveShipment), [shipments]);
   const allAlerts = useMemo(() => alertsPoll.data ?? [], [alertsPoll.data]);
@@ -130,6 +128,14 @@ export default function DashboardPage() {
     for (const s of activeShipments) map.set(s.device_id, s);
     return map;
   }, [activeShipments]);
+
+  const devices = useMemo(
+    () => sortDevicesByPriority(devicesPoll.data ?? [], activeShipmentsByDevice, activeAlerts),
+    [devicesPoll.data, activeShipmentsByDevice, activeAlerts],
+  );
+
+  const onboardingLoaded =
+    devicesPoll.data !== null && productsPoll.data !== null && shipmentsPoll.data !== null;
 
   const devicesById = useMemo(() => {
     const map = new Map<string, Device>();
@@ -362,39 +368,6 @@ export default function DashboardPage() {
     }
   }
 
-  const idleDevices = useMemo(
-    () => devices.filter((d) => !activeShipmentsByDevice.has(d.id)),
-    [devices, activeShipmentsByDevice],
-  );
-
-  async function submitNewShipment(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const body = {
-      device_id: String(form.get("device_id") ?? ""),
-      product_id: String(form.get("product_id") ?? ""),
-      origin: String(form.get("origin") ?? "").trim(),
-      destination: String(form.get("destination") ?? "").trim(),
-    };
-    if (!body.device_id || !body.product_id || !body.origin || !body.destination) {
-      setShipError("Lengkapi boks pendingin, produk, kota asal, dan kota tujuan.");
-      return;
-    }
-    setShipBusy(true);
-    setShipError("");
-    try {
-      const created = await api<Shipment>("/shipments", { method: "POST", body: JSON.stringify(body) });
-      setNewShipOpen(false);
-      shipmentsPoll.refresh();
-      devicesPoll.refresh();
-      showToast(`Pengiriman ${created.product_name} dimulai`);
-    } catch (err) {
-      setShipError(err instanceof Error ? err.message : "Pengiriman belum dapat dibuat.");
-    } finally {
-      setShipBusy(false);
-    }
-  }
-
   const recentEvents = useMemo(() => allAlerts.slice(0, 3), [allAlerts]);
   const updatedTimeText = devicesPoll.updatedAt ? `Diperbarui ${clockShort(devicesPoll.updatedAt)} WIB` : "Menyambungkan...";
 
@@ -411,6 +384,15 @@ export default function DashboardPage() {
           </button>
         </div>
       )}
+
+      <OnboardingChecklist
+        productCount={products.length}
+        deviceCount={devices.length}
+        shipmentCount={shipments.length}
+        loaded={onboardingLoaded}
+        canEdit={canEdit}
+        onStartShipment={() => setNewShipOpen(true)}
+      />
 
       <div className="dashboard-layout">
         {/* LEFT 2/3 COLUMN */}
@@ -465,19 +447,36 @@ export default function DashboardPage() {
                 </div>
               </div>
               <div className="hero-actions">
-                {canEdit && (
-                  <button
-                    type="button"
-                    className="btn-pill-dark"
-                    onClick={() => {
-                      setShipError("");
-                      setNewShipOpen(true);
-                    }}
-                  >
-                    <Plus size={14} strokeWidth={2.4} />
-                    <span>Mulai Kirim</span>
-                  </button>
-                )}
+                {canEdit &&
+                  (onboardingLoaded && products.length === 0 ? (
+                    <Link href="/produk/" className="btn-pill-dark">
+                      <Plus size={14} strokeWidth={2.4} />
+                      <span>Tambah produk pertama</span>
+                    </Link>
+                  ) : onboardingLoaded && devices.length === 0 ? (
+                    <Link href="/perangkat/" className="btn-pill-dark">
+                      <Plus size={14} strokeWidth={2.4} />
+                      <span>Daftarkan boks pertama</span>
+                    </Link>
+                  ) : onboardingLoaded && shipments.length === 0 ? (
+                    <button
+                      type="button"
+                      className="btn-pill-dark"
+                      onClick={() => setNewShipOpen(true)}
+                    >
+                      <Plus size={14} strokeWidth={2.4} />
+                      <span>Mulai pengiriman pertama</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-pill-dark"
+                      onClick={() => setNewShipOpen(true)}
+                    >
+                      <Plus size={14} strokeWidth={2.4} />
+                      <span>Mulai Kirim</span>
+                    </button>
+                  ))}
                 <Link
                   href="/simulasi/"
                   className="btn-pill-light"
@@ -767,6 +766,7 @@ export default function DashboardPage() {
           <FolderFleetStack
             devices={devices}
             activeShipmentsByDevice={activeShipmentsByDevice}
+            alerts={activeAlerts}
             now={now}
             onOpenDossier={(id) => setDossierDeviceId(id)}
             onAddDevice={() => router.push("/perangkat/")}
@@ -799,7 +799,7 @@ export default function DashboardPage() {
                     onClick={() => setNewShipOpen(true)}
                   >
                     <Plus size={14} />
-                    <span>Buat pengiriman baru</span>
+                    <span>Mulai pengiriman</span>
                   </button>
                 )}
               </div>
@@ -807,14 +807,10 @@ export default function DashboardPage() {
               <div className="shipments-list">
                 {activeShipments.slice(0, 4).map((s) => {
                   const dev = devicesById.get(s.device_id);
-                  const status = dev ? deviceStatus(dev) : "safe";
+                  const cond = conditionStatus(s, { alerts: activeAlerts, device: dev }) ?? "safe";
                   return (
-                    <Link key={s.id} href={`/shipments/detail/?id=${s.id}`} className="sub-item">
-                      <span
-                        className={`sub-tile${
-                          status === "critical" ? " is-critical" : status === "warning" ? " is-warning" : ""
-                        }`}
-                      >
+                    <Link key={s.id} href={`/shipments/detail/?id=${encodeURIComponent(s.id)}`} className="sub-item">
+                      <span className={`sub-tile is-${cond}`}>
                         <Truck size={15} />
                       </span>
                       <div style={{ minWidth: 0 }}>
@@ -823,8 +819,18 @@ export default function DashboardPage() {
                           {s.origin} menuju {s.destination}
                         </div>
                       </div>
-                      <span className={`sub-temp${status === "critical" ? " is-alert" : ""}`}>
-                        {dev ? temp(dev.temp_c) : "Aktif"}
+                      <span
+                        className={`sub-temp${
+                          cond === "critical"
+                            ? " is-alert"
+                            : cond === "warning"
+                              ? " is-warning"
+                              : cond === "offline"
+                                ? " is-offline"
+                                : ""
+                        }`}
+                      >
+                        {cond === "offline" ? "Offline" : dev ? temp(dev.temp_c) : "Aman"}
                       </span>
                       <span className="sub-chev" aria-hidden="true">
                         <ChevronRight size={15} />
@@ -855,78 +861,24 @@ export default function DashboardPage() {
         onAckAlert={handleAckAlert}
       />
 
-      {/* MODAL: MULAI PENGIRIMAN BARU (REAL POST /shipments) */}
       {newShipOpen && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="new-ship-title"
-          onClick={() => setNewShipOpen(false)}
-        >
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <h3 id="new-ship-title">Mulai Pengiriman Baru</h3>
-              <button
-                type="button"
-                className="icon-circle"
-                style={{ width: 32, height: 32 }}
-                onClick={() => setNewShipOpen(false)}
-                aria-label="Tutup"
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <form onSubmit={submitNewShipment}>
-              <div className="field-group">
-                <label htmlFor="dash-ship-product">Komoditas hasil laut</label>
-                <select id="dash-ship-product" name="product_id" className="field-input" required defaultValue={products[0]?.id ?? ""}>
-                  {products.length === 0 && <option value="">Belum ada produk terdaftar</option>}
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (ideal {p.temp_min_c} hingga {p.temp_max_c} {"\u00b0C"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field-group">
-                <label htmlFor="dash-ship-device">Boks pendingin</label>
-                <select id="dash-ship-device" name="device_id" className="field-input" required defaultValue={idleDevices[0]?.id ?? devices[0]?.id ?? ""}>
-                  {devices.length === 0 && <option value="">Belum ada perangkat terdaftar</option>}
-                  {(idleDevices.length > 0 ? idleDevices : devices).map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.label} ({d.device_id})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field-row-2">
-                <div className="field-group">
-                  <label htmlFor="dash-ship-origin">Kota asal</label>
-                  <input id="dash-ship-origin" name="origin" className="field-input" placeholder="Misal: Cilacap" required maxLength={120} />
-                </div>
-                <div className="field-group">
-                  <label htmlFor="dash-ship-dest">Kota tujuan</label>
-                  <input id="dash-ship-dest" name="destination" className="field-input" placeholder="Misal: Muara Baru" required maxLength={120} />
-                </div>
-              </div>
-              {shipError && (
-                <div className="note-box is-error" role="alert" style={{ marginBottom: 12 }}>
-                  {shipError}
-                </div>
-              )}
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 14 }}>
-                <button type="button" className="btn-ghost" onClick={() => setNewShipOpen(false)}>
-                  Batal
-                </button>
-                <button type="submit" className="btn-pill-primary" disabled={shipBusy || devices.length === 0 || products.length === 0}>
-                  <Box size={14} />
-                  <span>{shipBusy ? "Menyimpan..." : "Mulai Pengiriman"}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AdminEditor title="Mulai pengiriman" onClose={() => setNewShipOpen(false)}>
+          <ShipmentForm
+            devices={devices}
+            products={products}
+            activeShipments={activeShipments}
+            loading={!devicesPoll.data || !productsPoll.data || !shipmentsPoll.data}
+            loadError={devicesPoll.error || productsPoll.error || shipmentsPoll.error}
+            onCancel={() => setNewShipOpen(false)}
+            onCreated={(created) => {
+              setNewShipOpen(false);
+              shipmentsPoll.refresh();
+              devicesPoll.refresh();
+              alertsPoll.refresh();
+              showToast(`Pengiriman ${created.product_name} ke ${created.destination} dimulai.`);
+            }}
+          />
+        </AdminEditor>
       )}
 
       {toastMsg && (

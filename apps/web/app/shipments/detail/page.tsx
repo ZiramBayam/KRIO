@@ -3,19 +3,39 @@
 import { ArrowLeft, CheckCircle2, FileDown, SearchX, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
-import { ForecastFacts, ForecastLegend, useForecasts, withForecasts } from "@/components/ForecastPanel";
+import {
+  ForecastFacts,
+  ForecastLegend,
+  freshForecasts,
+  useForecasts,
+  withForecasts,
+} from "@/components/ForecastPanel";
 import { HeroBanner } from "@/components/HeroBanner";
 import { RouteLine } from "@/components/RouteLine";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { ShelfLifePanel } from "@/components/ShelfLifePanel";
 import { ShipmentQuality } from "@/components/ShipmentQuality";
+import { SignalBars } from "@/components/SignalBars";
+import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
+import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, apiResponse, session, type Alert, type Device, type Reading, type Shipment } from "@/lib/api";
-import { clock, conditionStatus, isActiveShipment, KIND_LABEL, lifecycleLabel, stamp, STATUS, temp } from "@/lib/format";
+import {
+  clock,
+  conditionStatus,
+  findDataGaps,
+  isActiveShipment,
+  isStale,
+  lifecycleLabel,
+  staleThresholdMs,
+  stamp,
+  STATUS,
+  temp,
+} from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
@@ -64,6 +84,7 @@ function Detail() {
     10000,
     [s?.device_id],
   );
+  const d = device.data;
 
   async function finish(status: "complete" | "abort") {
     if (!s) return;
@@ -110,15 +131,24 @@ function Detail() {
     .sort((a, b) => Date.parse(b.raised_at) - Date.parse(a.raised_at));
   const critical = mine.filter((a) => a.severity === "critical" && !a.resolved_at);
   const active = s ? isActiveShipment(s) : false;
-  const cond = s ? conditionStatus(s, { alerts: allAlerts, device: device.data ?? undefined }) : null;
+  const stale = active && d ? isStale(d) : false;
+  const cond = s ? conditionStatus(s, { alerts: allAlerts, device: d ?? undefined }) : null;
   const rangeStart = s ? Math.max(Date.parse(s.started_at), Date.now() - RANGES[range].hours * 3600_000) : null;
   const forecasts = useForecasts(active ? s?.device_id : undefined, rangeStart);
-  const measured = (readings.data ?? []).map((r) => ({
-    x: new Date(r.ts).getTime(),
-    temp_c: r.temp_c,
-    buffered: r.buffered,
-  }));
-  const points = active ? withForecasts(measured, forecasts.data) : measured;
+  const measured = useMemo(
+    () =>
+      (readings.data ?? []).map((r) => ({
+        x: new Date(r.ts).getTime(),
+        temp_c: r.temp_c,
+        buffered: r.buffered,
+      })),
+    [readings.data],
+  );
+  const gaps = useMemo(
+    () => findDataGaps(measured, staleThresholdMs(d?.link_type)),
+    [measured, d?.link_type],
+  );
+  const points = active && !stale ? withForecasts(measured, freshForecasts(forecasts.data)) : measured;
   const durationMinutes = s
     ? Math.max(0, Math.floor((new Date(s.ended_at ?? Date.now()).getTime() - Date.parse(s.started_at)) / 60000))
     : 0;
@@ -191,6 +221,8 @@ function Detail() {
 
       {s && (
         <>
+          {active && d && stale && <StaleBanner device={d} />}
+
           {canEdit && isActiveShipment(s) && (
             <section className="surface-card is-stack">
               <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap" }}>
@@ -222,10 +254,14 @@ function Detail() {
 
           <div className="stat-row">
             <div className="surface-card kpi-stat-card">
-              <span className="fact-label">Status pengiriman</span>
+              <div className="kpi-stat-head">
+                <span className="fact-label">Status pengiriman</span>
+                {active && d && <SignalBars rssi={d.rssi} offline={stale} />}
+              </div>
               <div className="kpi-stat-value is-compact" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                 <span>{lifecycleLabel(s)}</span>
                 {cond && <StatusBadge status={cond} />}
+                {stale && <span className="chip">Data lama</span>}
               </div>
               <p className="kpi-stat-desc">
                 {s.ended_at
@@ -236,11 +272,18 @@ function Detail() {
               </p>
             </div>
             <div className="surface-card kpi-stat-card">
-              <span className="fact-label">Rentang suhu produk</span>
-              <div className="kpi-stat-value is-compact num">
-                {temp(s.temp_min_c)} hingga {temp(s.temp_max_c)}
+              <div className="kpi-stat-head">
+                <span className="fact-label">{active && d ? "Suhu terakhir" : "Rentang suhu produk"}</span>
+                {active && stale && <span className="chip">Data lama</span>}
               </div>
-              <p className="kpi-stat-desc">Acuan batas aman dan peringatan suhu</p>
+              <div className={`kpi-stat-value is-compact num${active && stale ? " is-stale-temp" : ""}`}>
+                {active && d ? temp(d.temp_c) : `${temp(s.temp_min_c)} hingga ${temp(s.temp_max_c)}`}
+              </div>
+              <p className="kpi-stat-desc">
+                {active && d
+                  ? `Batas aman ${temp(s.temp_min_c)} hingga ${temp(s.temp_max_c)}`
+                  : "Acuan batas aman dan peringatan suhu"}
+              </p>
             </div>
             <div className="surface-card kpi-stat-card">
               <span className="fact-label">Mulai dan durasi</span>
@@ -256,7 +299,7 @@ function Detail() {
             <HeroBanner
               status="critical"
               title="Peringatan kritis pada pengiriman aktif"
-              detail={critical[0].message}
+              detail={plainMessage(critical[0], { deviceLabel: s.device_label })}
               stat={{ label: "Belum selesai", value: String(critical.length) }}
             />
           )}
@@ -291,11 +334,12 @@ function Detail() {
                 points={points}
                 min={s.temp_min_c}
                 max={s.temp_max_c}
+                gaps={gaps}
                 xLabel="jam"
                 formatX={(x) => (range === "1h" ? clock(new Date(x)).slice(0, 5) : stamp(new Date(x)))}
               />
             )}
-            {measured.length > 0 && active && <ForecastLegend />}
+            {measured.length > 0 && active && !stale && <ForecastLegend />}
           </section>
 
           {active && (
@@ -308,7 +352,7 @@ function Detail() {
                   </p>
                 </div>
               </div>
-              <ForecastFacts rows={forecasts.data} min={s.temp_min_c} max={s.temp_max_c} />
+              <ForecastFacts rows={forecasts.data} min={s.temp_min_c} max={s.temp_max_c} stale={stale} />
             </section>
           )}
 
@@ -337,8 +381,8 @@ function Detail() {
                       <AlertBadge alert={a} />
                     </div>
                     <div className="tx-alert-copy">
-                      <div className="tx-name">{KIND_LABEL[a.kind] ?? a.kind}</div>
-                      <div className="tx-sub">{a.message}</div>
+                      <div className="tx-name">{alertTitle(a)}</div>
+                      <div className="tx-sub">{plainMessage(a, { deviceLabel: s.device_label })}</div>
                     </div>
                     <span className="tx-time">{stamp(a.raised_at)}</span>
                     <div className="tx-timeline-state">

@@ -1,11 +1,13 @@
 "use client";
 
 import { Eye, EyeOff } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { BrandMark } from "@/components/BrandMark";
 import { FlipCard } from "@/components/FlipCard";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { register, signIn } from "@/lib/api";
+import { register, signIn, takeLoginReturnPath, takeSessionExpiredFlag } from "@/lib/api";
+
+const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
 interface SideProps {
   onSwitchSide: () => void;
@@ -144,8 +146,15 @@ export function RegisterSide({ onSwitchSide }: SideProps) {
 
 export function LoginSide({ onSwitchSide }: SideProps) {
   const [error, setError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    if (takeSessionExpiredFlag()) {
+      setSessionExpired(true);
+    }
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -154,7 +163,7 @@ export function LoginSide({ onSwitchSide }: SideProps) {
     setError(null);
     try {
       await signIn(String(form.get("email")), String(form.get("password")));
-      window.location.assign("/dashboard/");
+      window.location.assign(takeLoginReturnPath());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal masuk.");
       setBusy(false);
@@ -176,6 +185,11 @@ export function LoginSide({ onSwitchSide }: SideProps) {
           <p className="login-eyebrow">Pemantauan rantai dingin</p>
           <h1 id="login-heading">Masuk ke KRIO</h1>
           <p className="login-intro">Pantau suhu boks ikan dan dapatkan peringatan sebelum produk rusak.</p>
+          {sessionExpired && (
+            <div className="note-box is-info" role="status" style={{ marginTop: 18 }}>
+              Sesi Anda berakhir. Silakan masuk lagi.
+            </div>
+          )}
           <form className="login-form" onSubmit={submit} aria-busy={busy}>
             <label className="field-group" style={{ marginBottom: 0 }}>
               <span>Email</span>
@@ -185,7 +199,8 @@ export function LoginSide({ onSwitchSide }: SideProps) {
                 type="email"
                 autoComplete="username"
                 required
-                defaultValue="admin@demo.com"
+                placeholder="nama@perusahaan.com"
+                defaultValue={DEMO_MODE ? "admin@demo.com" : undefined}
               />
             </label>
             <label className="field-group" style={{ marginBottom: 0 }}>

@@ -561,7 +561,7 @@ def test_shipment_start_complete_and_abort(client, database):
     other = headers(client, "other@test.local")
     active = next(s for s in client.get("/api/shipments", headers=auth).json() if s["status"] == "active")
     form = {"device_id": active["device_id"], "product_id": active["product_id"],
-            "origin": "Gudang Muara Baru", "destination": "Pasar Senen"}
+            "origin": "Gudang Muara Baru", "destination": "Pasar Senen", "handler_name": "  Pak Joko  "}
 
     assert client.post("/api/shipments", json=form, headers=auth).status_code == 409
     assert client.post("/api/shipments", json=form, headers=other).status_code == 404
@@ -574,6 +574,9 @@ def test_shipment_start_complete_and_abort(client, database):
 
     started = client.post("/api/shipments", json=form, headers=auth)
     assert started.status_code == 201 and started.json()["status"] == "active"
+    assert started.json()["handler_name"] == "Pak Joko"
+    detail = client.get(f"/api/shipments/{started.json()['id']}", headers=auth)
+    assert detail.status_code == 200 and detail.json()["handler_name"] == "Pak Joko"
     aborted = client.patch(f"/api/shipments/{started.json()['id']}/abort", headers=auth)
     assert aborted.json()["status"] == "aborted"
 

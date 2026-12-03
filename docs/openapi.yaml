@@ -94,7 +94,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Email already registered
-          content: &id001
+          content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
@@ -202,7 +202,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device ID already registered
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -281,7 +284,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device ID already registered
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     delete:
       summary: Delete Device
       description: Delete a device that never sent data; devices with history are
@@ -315,7 +321,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device has readings or shipments
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/readings:
     get:
       summary: Readings
@@ -517,7 +526,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device already has an active shipment
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -810,7 +822,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Product is used by a shipment
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/shipments/{shipment_id}/complete:
     patch:
       summary: Complete Shipment
@@ -847,7 +862,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Shipment is not active
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/shipments/{shipment_id}/abort:
     patch:
       summary: Abort Shipment
@@ -884,7 +902,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Shipment is not active
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/ingest:
     post:
       summary: Ingest
@@ -922,7 +943,10 @@ paths:
                 $ref: '#/components/schemas/IngestResult'
         '400':
           description: Invalid telemetry
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - APIKeyHeader: []
   /api/simulation:
@@ -984,7 +1008,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: A simulation is already running
-          content: *id001
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -2007,6 +2034,11 @@ components:
         destination:
           type: string
           title: Destination
+        handler_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Handler Name
         status:
           type: string
           title: Status
@@ -2035,6 +2067,7 @@ components:
       - product_name
       - origin
       - destination
+      - handler_name
       - status
       - started_at
       - ended_at

@@ -130,8 +130,6 @@ def report(shipment_id: UUID, user: Authenticated, force: bool = False):
             cached = cur.fetchone()
             if cached and private_path(cached["blob_path"]).is_file():
                 return download(key, cached["blob_path"])
-        cur.execute("SELECT handler_name FROM shipments WHERE id = %s", (key,))
-        shipment["handler_name"] = cur.fetchone()["handler_name"]
         cur.execute("SELECT ea_j_per_mol FROM products WHERE id = %s", (shipment["product_id"],))
         energy = cur.fetchone()["ea_j_per_mol"]
         cur.execute("SELECT ts, temp_c FROM readings WHERE shipment_id = %s ORDER BY ts", (key,))

@@ -461,7 +461,7 @@ export default function ProdukPage() {
                     </table>
                   ) : (
                     <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                      Isi referensi umur simpan (&gt; 0 jam), Ea ({EA_KJ_MIN}–{EA_KJ_MAX} kJ/mol), dan suhu referensi (
+                      Isi referensi umur simpan (&gt; 0 jam), Ea ({EA_KJ_MIN} sampai {EA_KJ_MAX} kJ/mol), dan suhu referensi (
                       {T_REF_C_MIN} hingga {T_REF_C_MAX} °C) untuk melihat perkiraan.
                     </p>
                   )}

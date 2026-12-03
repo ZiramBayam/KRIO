@@ -18,7 +18,7 @@ export default function NotFound() {
       <header className="status-page-header">
         <Link href={signedIn ? "/dashboard/" : "/login/"} className="brand" aria-label="Beranda KRIO">
           <BrandMark size={30} />
-          <span className="brand-name">krio</span>
+          <span className="brand-name">KRIO</span>
         </Link>
         <ThemeToggle />
       </header>

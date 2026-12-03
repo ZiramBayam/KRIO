@@ -29,7 +29,7 @@ export const AI_COPY: Record<AiInfoKind, AiCopyEntry> = {
       "Hasil ini adalah perkiraan untuk peringatan dini, bukan jaminan suhu yang pasti terjadi.",
     ],
     source:
-      "Dataset publik Strawberry Cold Chain (USF & UF, CC BY 4.0); evaluasi LightGBM pada ml/reports/dataset_a_forecast.md.",
+      "Dataset publik Strawberry Cold Chain (USF & UF, CC BY 4.0), dengan evaluasi LightGBM pada ml/reports/dataset_a_forecast.md.",
   },
   shelflife: {
     title: "Estimasi sisa umur simpan",
@@ -37,7 +37,7 @@ export const AI_COPY: Record<AiInfoKind, AiCopyEntry> = {
       "Memperkirakan sisa umur simpan produk dari akumulasi paparan suhu selama pengiriman menggunakan persamaan Arrhenius dengan parameter literatur ikan segar.",
     bullets: [
       "Memakai parameter literatur ikan segar sebagai bawaan: energi aktivasi Ea 60 kJ/mol dan umur simpan 10 hari (240 jam) pada suhu referensi 0 °C.",
-      "Menghitung akumulasi paparan suhu secara terus-menerus; setiap kenaikan suhu mempercepat penurunan mutu secara eksponensial.",
+      "Menghitung akumulasi paparan suhu secara terus-menerus karena setiap kenaikan suhu mempercepat penurunan mutu secara eksponensial.",
       "Proyeksi 60 menit ke depan memasukkan hasil prediksi suhu untuk memperkirakan sisa umur simpan satu jam mendatang.",
       "Suhu rata-rata kinetik (MKT) adalah satu suhu tetap yang setara dengan seluruh riwayat suhu pengiriman, dan nilainya selalu sama atau lebih tinggi dari rata-rata suhu biasa.",
       "Parameter kinetika (Ea, suhu referensi, dan umur simpan acuan) dapat diatur per produk di halaman Produk.",
@@ -47,7 +47,7 @@ export const AI_COPY: Record<AiInfoKind, AiCopyEntry> = {
       "Parameter bawaan diambil dari literatur umum dan belum dikalibrasi terhadap spesies ikan maupun cara penanganan lokal Anda.",
     ],
     source:
-      "Persamaan Arrhenius & USP General Chapter 1079.2 (MKT) dengan rentang literatur ikan segar 49–84 kJ/mol (PRD KRIO §13).",
+      "Persamaan Arrhenius & USP General Chapter 1079.2 (MKT) dengan rentang literatur ikan segar 49 sampai 84 kJ/mol (PRD KRIO §13).",
   },
   vision: {
     title: "Klasifikasi kesegaran dari foto mata",
@@ -65,6 +65,6 @@ export const AI_COPY: Record<AiInfoKind, AiCopyEntry> = {
       "Hanya indikasi visual awal, bukan kepastian mutu dan tidak boleh dipakai menentukan keamanan pangan.",
     ],
     source:
-      "Dataset publik Freshness of the Fish Eyes (Prasetyo dkk., 2022, CC BY 4.0) dengan uji luar DaFiF (2024) dan MFED — ml/reports/cv_eye_evaluation.md & ml/models/cv/final/README.md.",
+      "Dataset publik Freshness of the Fish Eyes (Prasetyo dkk., 2022, CC BY 4.0) dengan uji luar DaFiF (2024) dan MFED (ml/reports/cv_eye_evaluation.md & ml/models/cv/final/README.md).",
   },
 };

@@ -26,9 +26,9 @@ import { usePoll } from "@/lib/usePoll";
 import { BrandMark } from "./BrandMark";
 
 const DESKTOP_NAV = [
-  { href: "/dashboard/", label: "Dasbor", match: (p: string) => p.startsWith("/dashboard") || p.startsWith("/devices") },
+  { href: "/dashboard/", label: "Dasbor", match: (p: string) => p.startsWith("/dashboard") },
   { href: "/shipments/", label: "Pengiriman", match: (p: string) => p.startsWith("/shipments") },
-  { href: "/perangkat/", label: "Perangkat", match: (p: string) => p.startsWith("/perangkat") },
+  { href: "/perangkat/", label: "Perangkat", match: (p: string) => p.startsWith("/perangkat") || p.startsWith("/devices") },
   { href: "/produk/", label: "Produk", match: (p: string) => p.startsWith("/produk") },
   { href: "/alerts/", label: "Peringatan", match: (p: string) => p.startsWith("/alerts") },
   { href: "/simulasi/", label: "Simulasi", match: (p: string) => p.startsWith("/simulasi") },
@@ -245,7 +245,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
         },
       });
     } else if (!isTabSlidingRef.current && targetMoved) {
-      // Badge count changed while staying on same tab — smoothly adjust width/x
+      // Badge count changed while staying on same tab: smoothly adjust width/x
       gsap.to(slider, {
         x: m.x,
         width: m.w,
@@ -471,7 +471,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
         <div className="brand-wrap">
           <Link href="/dashboard/" className="brand" aria-label="Dasbor KRIO">
             <BrandMark size={30} />
-            <span className="brand-name">krio</span>
+            <span className="brand-name">KRIO</span>
           </Link>
         </div>
 
@@ -586,7 +586,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
       <nav className="mobile-bottom-nav" aria-label="Navigasi seluler">
         <Link
           href="/dashboard/"
-          className={`mnav-item${path.startsWith("/dashboard") || path.startsWith("/devices") ? " is-active" : ""}`}
+          className={`mnav-item${path.startsWith("/dashboard") ? " is-active" : ""}`}
           aria-label="Dasbor"
         >
           <LayoutDashboard size={19} strokeWidth={2} />
@@ -602,7 +602,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
         </Link>
         <Link
           href="/perangkat/"
-          className={`mnav-item${path.startsWith("/perangkat") ? " is-active" : ""}`}
+          className={`mnav-item${path.startsWith("/perangkat") || path.startsWith("/devices") ? " is-active" : ""}`}
           aria-label="Perangkat"
         >
           <Box size={19} strokeWidth={2} />

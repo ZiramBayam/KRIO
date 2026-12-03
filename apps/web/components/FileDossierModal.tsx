@@ -351,7 +351,7 @@ export function FileDossierModal({
                 </h3>
                 <div className="fd-vessel-line">
                   {shipment
-                    ? `Boks ${device.label}, kode ${device.device_id}`
+                    ? `${device.label}, kode ${device.device_id}${shipment.handler_name ? ` · Penanggung jawab: ${shipment.handler_name}` : ""}`
                     : `Kode perangkat ${device.device_id}, belum ada pengiriman aktif`}
                 </div>
               </div>

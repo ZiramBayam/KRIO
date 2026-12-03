@@ -245,13 +245,14 @@ def start_shipment(form: ShipmentForm, user: Writer) -> Shipment:
                 raise HTTPException(404, "Device not found")
             if not found["product"]:
                 raise HTTPException(404, "Product not found")
+            handler_name = (form.handler_name or "").strip() or None
             cur.execute(
                 """
                 INSERT INTO shipments (tenant_id, device_id, product_id, origin, destination, handler_name, started_at, status)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, 'active') RETURNING id
                 """,
                 (tenant, str(form.device_id), str(form.product_id), form.origin.strip(),
-                 form.destination.strip(), form.handler_name, datetime.now(timezone.utc)),
+                 form.destination.strip(), handler_name, datetime.now(timezone.utc)),
             )
             return _shipment(cur, cur.fetchone()["id"], tenant)
     except psycopg2.IntegrityError as exc:

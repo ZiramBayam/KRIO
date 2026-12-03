@@ -20,7 +20,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, session, signOut, type Alert, type Device, type Product, type Shipment, type User } from "@/lib/api";
-import { deviceStatus, temp } from "@/lib/format";
+import { deviceStatus, lifecycleLabel, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 import { BrandMark } from "./BrandMark";
 
@@ -32,6 +32,17 @@ const DESKTOP_NAV = [
   { href: "/alerts/", label: "Peringatan", match: (p: string) => p.startsWith("/alerts") },
   { href: "/simulasi/", label: "Simulasi", match: (p: string) => p.startsWith("/simulasi") },
 ];
+
+const APP_ROUTES = new Set([
+  "/dashboard",
+  "/devices",
+  "/shipments",
+  "/shipments/detail",
+  "/perangkat",
+  "/produk",
+  "/alerts",
+  "/simulasi",
+]);
 
 const ROLE_LABEL: Record<User["role"], string> = {
   owner: "Pemilik usaha",
@@ -48,7 +59,7 @@ function initials(email: string) {
 
 function isStandaloneRoute(pathname: string) {
   const clean = pathname.replace(/\/+$/, "") || "/";
-  return clean === "/" || clean === "/login" || clean === "/foto";
+  return !APP_ROUTES.has(clean);
 }
 
 /**
@@ -407,7 +418,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
           key: `ship-${s.id}`,
           title: `${s.product_name} (${s.origin} ke ${s.destination})`,
           subtitle: `Pengiriman memakai ${s.device_label}`,
-          badge: s.status === "active" ? "Aktif" : s.status === "completed" ? "Selesai" : "Dibatalkan",
+          badge: lifecycleLabel(s),
           href: `/shipments/detail/?id=${s.id}`,
         });
       }

@@ -40,7 +40,13 @@ const THEME_OPTIONS = [
   },
 ] as const;
 
-export function ThemeToggle() {
+export function ThemeToggle({
+  variant = "segmented",
+  className,
+}: {
+  variant?: "segmented" | "switch";
+  className?: string;
+} = {}) {
   const [theme, setTheme] = useState<Theme | null>(null);
 
   useEffect(() => {
@@ -54,15 +60,33 @@ export function ThemeToggle() {
 
   if (!theme) return null;
 
+  function changeTheme(next: Theme) {
+    apply(next);
+    setTheme(next);
+  }
+
+  if (variant === "switch") {
+    const dark = theme === "dark";
+    return (
+      <button
+        className={className}
+        type="button"
+        role="switch"
+        aria-label="Mode gelap"
+        aria-checked={dark}
+        onClick={() => changeTheme(dark ? "light" : "dark")}
+      >
+        {dark ? <Sun size={19} aria-hidden="true" /> : <Moon size={19} aria-hidden="true" />}
+      </button>
+    );
+  }
+
   return (
     <SegmentedControl
       options={THEME_OPTIONS}
       value={theme}
       ariaLabel="Mode tampilan"
-      onChange={(next) => {
-        apply(next);
-        setTheme(next);
-      }}
+      onChange={changeTheme}
     />
   );
 }

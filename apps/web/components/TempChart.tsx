@@ -193,6 +193,44 @@ export function TempChart({
     return [Math.min(...xs), Math.max(...xs)];
   }, [domainX, fullDomainX, points]);
 
+  const gapSegments = useMemo(() => {
+    if (!gaps || gaps.length === 0) return [];
+    const domMin = currentDomain ? currentDomain[0] : Math.min(...gaps.map((g) => g[0]));
+    const domMax = currentDomain ? currentDomain[1] : Math.max(...gaps.map((g) => g[1]));
+    const totalSpan = Math.max(1, domMax - domMin);
+
+    // Clip gaps to the active domain and drop zero-width items
+    const clipped = gaps
+      .map(([x1, x2]) => [Math.max(x1, domMin), Math.min(x2, domMax)] as [number, number])
+      .filter(([x1, x2]) => x2 > x1)
+      .sort((a, b) => a[0] - b[0]);
+
+    // Merge gaps separated by less than 0.6% of the chart width so 7-day shading stays crisp
+    const merged: Array<[number, number]> = [];
+    const mergeEps = totalSpan * 0.006;
+    for (const seg of clipped) {
+      const prev = merged[merged.length - 1];
+      if (prev && seg[0] - prev[1] <= mergeEps) {
+        prev[1] = Math.max(prev[1], seg[1]);
+      } else {
+        merged.push([seg[0], seg[1]]);
+      }
+    }
+
+    // Only label gaps wide enough to fit "Tidak ada data" cleanly without colliding with neighbors
+    const minLabelRatio = narrow ? 0.28 : 0.16;
+    const minCenterStep = totalSpan * (narrow ? 0.34 : 0.2);
+    let lastLabeledCenter = -Infinity;
+
+    return merged.map(([x1, x2]) => {
+      const widthRatio = (x2 - x1) / totalSpan;
+      const center = (x1 + x2) / 2;
+      const showLabel = widthRatio >= minLabelRatio && center - lastLabeledCenter >= minCenterStep;
+      if (showLabel) lastLabeledCenter = center;
+      return { x1, x2, showLabel };
+    });
+  }, [gaps, currentDomain, narrow]);
+
   const canDragZoom = zoomable && Boolean(onZoom) && finePointer;
 
   function stepZoom(factor: number) {
@@ -341,21 +379,25 @@ export function TempChart({
                 ifOverflow="hidden"
               />
             )}
-            {gaps?.map(([x1, x2]) => (
+            {gapSegments.map(({ x1, x2, showLabel }) => (
               <ReferenceArea
                 key={`gap-${x1}-${x2}`}
                 x1={x1}
                 x2={x2}
                 fill="var(--color-offline)"
-                fillOpacity={0.18}
+                fillOpacity={0.16}
                 ifOverflow="hidden"
-                label={{
-                  value: "Tidak ada data",
-                  position: "insideTop",
-                  fill: "var(--ink-secondary)",
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
+                label={
+                  showLabel
+                    ? {
+                        value: "Tidak ada data",
+                        position: "insideTop",
+                        fill: "var(--ink-secondary)",
+                        fontSize: 11,
+                        fontWeight: 600,
+                      }
+                    : undefined
+                }
               />
             ))}
             {bufferedBands.map(([x1, x2]) => (
@@ -487,10 +529,16 @@ export function TempChart({
         {tzLabel && (
           <span className="muted temp-chart-tz">Waktu lokal ({tzLabel})</span>
         )}
+        {gapSegments.length > 0 && (
+          <span className="muted temp-chart-sync-note">
+            <i className="gap-band-swatch" aria-hidden="true" />
+            Area abu-abu menandai jeda tanpa data.
+          </span>
+        )}
         {synchronized.length > 0 && (
           <span className="muted temp-chart-sync-note">
             <i className="sync-band-swatch" aria-hidden="true" />
-            Pita bawah & titik berbingkai menandai data yang disinkronkan setelah koneksi pulih.
+            Pita bawah &amp; titik berbingkai menandai data yang disinkronkan setelah koneksi pulih.
           </span>
         )}
       </div>

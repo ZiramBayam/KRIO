@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, FileDown, SearchX, XCircle } from "lucide-react";
+import { ArrowLeft, Camera, CheckCircle2, FileDown, SearchX, Truck, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
@@ -17,8 +17,8 @@ import {
 import { HeroBanner } from "@/components/HeroBanner";
 import { RouteLine } from "@/components/RouteLine";
 import { SegmentedControl } from "@/components/SegmentedControl";
-import { ShelfLifePanel } from "@/components/ShelfLifePanel";
-import { ShipmentQuality } from "@/components/ShipmentQuality";
+import { ShelfLifePanel, useShelfLife } from "@/components/ShelfLifePanel";
+import { ShipmentQuality, useQualityChecks } from "@/components/ShipmentQuality";
 import { SignalBars } from "@/components/SignalBars";
 import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -37,6 +37,7 @@ import {
   STATUS,
   temp,
 } from "@/lib/format";
+import { describeFreshness } from "@/lib/freshness";
 import { usePoll } from "@/lib/usePoll";
 
 const RANGES = { "1h": { hours: 1, bucket: "1m" }, "24h": { hours: 24, bucket: "5m" } } as const;
@@ -126,10 +127,17 @@ function Detail() {
     10000,
     [s?.id],
   );
+  const shelfLife = useShelfLife(s?.id);
+  const qualityChecks = useQualityChecks(s?.id);
+
   const allAlerts = alerts.data ?? [];
-  const mine = allAlerts
-    .filter((a) => a.shipment_id === id)
-    .sort((a, b) => Date.parse(b.raised_at) - Date.parse(a.raised_at));
+  const mine = useMemo(
+    () =>
+      allAlerts
+        .filter((a) => a.shipment_id === id)
+        .sort((a, b) => Date.parse(b.raised_at) - Date.parse(a.raised_at)),
+    [allAlerts, id],
+  );
   const critical = mine.filter((a) => a.severity === "critical" && !a.resolved_at);
   const active = s ? isActiveShipment(s) : false;
   const stale = active && d ? isStale(d) : false;
@@ -153,6 +161,87 @@ function Detail() {
   const durationMinutes = s
     ? Math.max(0, Math.floor((new Date(s.ended_at ?? Date.now()).getTime() - Date.parse(s.started_at)) / 60000))
     : 0;
+
+  const timelineEvents = useMemo(() => {
+    if (!s) return [];
+    type TimelineItem = {
+      key: string;
+      kind: "alert" | "photo" | "status";
+      kindLabel: string;
+      ts: string;
+      tsMs: number;
+      title: string;
+      detail: string;
+      alert?: Alert;
+      statusTone?: "start" | "complete" | "abort";
+      stateChip?: string;
+    };
+
+    const items: TimelineItem[] = [
+      {
+        key: `status-start-${s.id}`,
+        kind: "status",
+        kindLabel: "Status",
+        ts: s.started_at,
+        tsMs: Date.parse(s.started_at) || 0,
+        title: "Pengiriman dimulai",
+        detail: `${s.origin} ke ${s.destination} · Perangkat ${s.device_label}${s.handler_name ? ` · ${s.handler_name}` : ""}`,
+        statusTone: "start",
+      },
+    ];
+
+    if (s.ended_at) {
+      const aborted = s.status === "aborted";
+      items.push({
+        key: `status-end-${s.id}`,
+        kind: "status",
+        kindLabel: "Status",
+        ts: s.ended_at,
+        tsMs: Date.parse(s.ended_at) || 0,
+        title: aborted ? "Pengiriman dibatalkan" : "Pengiriman selesai",
+        detail: aborted
+          ? "Pengiriman dihentikan sebelum tiba di tujuan."
+          : "Barang diterima di tujuan dan pemantauan berakhir.",
+        statusTone: aborted ? "abort" : "complete",
+      });
+    }
+
+    for (const a of mine) {
+      items.push({
+        key: `alert-${a.id}`,
+        kind: "alert",
+        kindLabel: "Peringatan",
+        ts: a.raised_at,
+        tsMs: Date.parse(a.raised_at) || 0,
+        title: alertTitle(a),
+        detail: plainMessage(a, { deviceLabel: s.device_label }),
+        alert: a,
+        stateChip: a.resolved_at ? "Selesai" : "Aktif",
+      });
+    }
+
+    for (const check of qualityChecks.data ?? []) {
+      const desc = describeFreshness(check);
+      const resultText =
+        desc.mode === "off"
+          ? "Disimpan sebagai bukti pengiriman (penilaian visual belum aktif)."
+          : `${desc.label}${desc.confidencePct !== null ? ` · keyakinan ${desc.confidencePct}%` : ""}${desc.low ? " · keyakinan rendah" : ""}`;
+      items.push({
+        key: `photo-${check.id}`,
+        kind: "photo",
+        kindLabel: "Foto",
+        ts: check.created_at,
+        tsMs: Date.parse(check.created_at) || 0,
+        title:
+          check.stage === "before"
+            ? "Foto sebelum pengiriman diunggah"
+            : "Foto sesudah diunggah",
+        detail: resultText,
+      });
+    }
+
+    return items.sort((a, b) => b.tsMs - a.tsMs);
+  }, [s, mine, qualityChecks.data]);
 
   return (
     <>
@@ -360,37 +449,65 @@ function Detail() {
             </section>
           )}
 
-          <ShelfLifePanel shipment={s} />
-          <ShipmentQuality key={s.id} shipment={s} canEdit={canEdit} />
+          <ShelfLifePanel shipment={s} shelfLife={shelfLife} />
+          <ShipmentQuality
+            key={s.id}
+            shipment={s}
+            canEdit={canEdit}
+            checks={qualityChecks}
+            shelfLife={shelfLife.data}
+          />
 
           <section className="surface-card is-stack">
             <div className="card-header" style={{ marginBottom: 0 }}>
               <h2 className="card-title">Linimasa pengiriman</h2>
-              <span className="chip num">{mine.length} kejadian</span>
+              <span className="chip num">{timelineEvents.length} kejadian</span>
             </div>
             {alerts.error && (
               <div className="note-box is-error" role="alert">
                 {alerts.error}
               </div>
             )}
-            {!alerts.data && !alerts.error && <div className="skeleton-line" />}
-            {alerts.data && !alerts.error && mine.length === 0 && (
-              <div className="note-box">Belum ada peringatan terkait pengiriman ini.</div>
-            )}
-            {mine.length > 0 && (
+            {timelineEvents.length > 0 && (
               <div className="tx-list">
-                {mine.map((a) => (
-                  <div className="tx-row is-timeline-item" key={a.id}>
+                {timelineEvents.map((event) => (
+                  <div className="tx-row is-timeline-item" key={event.key}>
                     <div className="tx-alert-badge-col">
-                      <AlertBadge alert={a} />
+                      {event.kind === "alert" && event.alert ? (
+                        <AlertBadge alert={event.alert} />
+                      ) : (
+                        <span
+                          className={`timeline-kind-icon ${
+                            event.kind === "photo"
+                              ? "is-photo"
+                              : event.statusTone === "complete"
+                                ? "is-safe"
+                                : event.statusTone === "abort"
+                                  ? "is-muted"
+                                  : "is-status"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {event.kind === "photo" ? (
+                            <Camera size={15} />
+                          ) : event.statusTone === "complete" ? (
+                            <CheckCircle2 size={15} />
+                          ) : event.statusTone === "abort" ? (
+                            <XCircle size={15} />
+                          ) : (
+                            <Truck size={15} />
+                          )}
+                        </span>
+                      )}
                     </div>
                     <div className="tx-alert-copy">
-                      <div className="tx-name">{alertTitle(a)}</div>
-                      <div className="tx-sub">{plainMessage(a, { deviceLabel: s.device_label })}</div>
+                      <div className="tx-name">{event.title}</div>
+                      <div className="tx-sub">{event.detail}</div>
                     </div>
-                    <span className="tx-time">{stamp(a.raised_at)}</span>
+                    <span className="tx-time">{stamp(event.ts)}</span>
                     <div className="tx-timeline-state">
-                      <span className="chip">{a.resolved_at ? "Selesai" : "Aktif"}</span>
+                      <span className="chip">{event.kindLabel}</span>
+                      {event.stateChip && <span className="chip">{event.stateChip}</span>}
                     </div>
                   </div>
                 ))}

@@ -843,3 +843,157 @@ def test_backlog_smtp_uses_tenant_recipients_and_cooldown(database, monkeypatch)
     email, recipients = sent[0]
     assert set(recipients) == {"admin@demo.com", "operator@demo.com"}
     assert f"/devices/?id={device}" in email.get_content()
+
+
+def test_team_user_management(client, database):
+    owner_h = headers(client, "admin@demo.com")
+    admin_h = headers(client, "operator@demo.com")
+    viewer_h = headers(client, "viewer@demo.com")
+    other_h = headers(client, "other@test.local")
+
+    # Viewer cannot read or write; admin can read only; owner can read & write.
+    assert client.get("/api/users").status_code == 401
+    assert client.get("/api/users", headers=viewer_h).status_code == 403
+    team = client.get("/api/users", headers=owner_h)
+    assert team.status_code == 200
+    rows = team.json()
+    assert {row["email"] for row in rows} == {
+        "admin@demo.com", "operator@demo.com", "viewer@demo.com",
+    }
+    assert [row["created_at"] for row in rows] == sorted(row["created_at"] for row in rows)
+    assert client.get("/api/users", headers=admin_h).json() == rows
+
+    # Tenant isolation on GET: other tenant only sees its own owner.
+    other_team = client.get("/api/users", headers=other_h).json()
+    assert [row["email"] for row in other_team] == ["other@test.local"]
+    other_user_id = other_team[0]["id"]
+
+    # Admin and viewer cannot create users.
+    payload = {"email": "rina.gudang@demo.com", "role": "admin", "password": "PasswordAman1"}
+    for non_owner in (admin_h, viewer_h):
+        resp = client.post("/api/users", headers=non_owner, json=payload)
+        assert resp.status_code == 403
+        assert resp.json()["error"]["message"] == "Only the owner can manage users"
+
+    # Validation checks: owner role disallowed, short password, >72 byte password, invalid email.
+    assert client.post("/api/users", headers=owner_h, json={**payload, "role": "owner"}).status_code == 422
+    assert client.post("/api/users", headers=owner_h, json={**payload, "password": "short"}).status_code == 422
+    assert client.post("/api/users", headers=owner_h, json={**payload, "password": "é" * 40}).status_code == 422
+    assert client.post("/api/users", headers=owner_h, json={**payload, "email": "bukan-email"}).status_code == 422
+
+    # Global duplicate email (same tenant & other tenant) rejected with 409.
+    assert client.post("/api/users", headers=owner_h, json={**payload, "email": "ADMIN@demo.com"}).status_code == 409
+    assert client.post("/api/users", headers=owner_h, json={**payload, "email": "other@test.local"}).status_code == 409
+
+    # Create admin and viewer accounts.
+    created_admin = client.post("/api/users", headers=owner_h, json=payload)
+    assert created_admin.status_code == 201
+    new_admin = created_admin.json()
+    assert new_admin["email"] == "rina.gudang@demo.com"
+    assert new_admin["role"] == "admin"
+
+    created_viewer = client.post(
+        "/api/users",
+        headers=owner_h,
+        json={"email": "pantau.baru@demo.com", "role": "viewer", "password": "PasswordViewer1"},
+    )
+    assert created_viewer.status_code == 201
+    new_viewer = created_viewer.json()
+
+    # Created admin can log in, create a product, list users, but not mutate users.
+    new_admin_login = login(client, "rina.gudang@demo.com", "PasswordAman1")
+    assert new_admin_login.status_code == 200
+    client.cookies.clear()
+    new_admin_h = {"Authorization": f"Bearer {new_admin_login.json()['access_token']}"}
+    prod = client.post(
+        "/api/products",
+        headers=new_admin_h,
+        json={"name": "Ikan Cakalang Uji", "temp_min_c": 0, "temp_max_c": 4, "shelf_life_ref_h": 180},
+    )
+    assert prod.status_code == 201
+    assert client.delete(f"/api/products/{prod.json()['id']}", headers=new_admin_h).status_code == 204
+    assert client.get("/api/users", headers=new_admin_h).status_code == 200
+    assert client.patch(f"/api/users/{new_viewer['id']}", headers=new_admin_h, json={"role": "admin"}).status_code == 403
+    assert client.post(f"/api/users/{new_viewer['id']}/password", headers=new_admin_h, json={"password": "PasswordBaru2"}).status_code == 403
+    assert client.delete(f"/api/users/{new_viewer['id']}", headers=new_admin_h).status_code == 403
+
+    # Created viewer can read devices, cannot write products, cannot read /api/users.
+    new_viewer_login = login(client, "pantau.baru@demo.com", "PasswordViewer1")
+    assert new_viewer_login.status_code == 200
+    client.cookies.clear()
+    new_viewer_h = {"Authorization": f"Bearer {new_viewer_login.json()['access_token']}"}
+    assert client.get("/api/devices", headers=new_viewer_h).status_code == 200
+    assert client.post(
+        "/api/products",
+        headers=new_viewer_h,
+        json={"name": "Ditolak", "temp_min_c": 0, "temp_max_c": 4, "shelf_life_ref_h": 120},
+    ).status_code == 403
+    assert client.get("/api/users", headers=new_viewer_h).status_code == 403
+
+    # Owner protection: cannot change owner role, reset own password here, or delete self.
+    owner_id = seed_id("admin")
+    assert client.patch(f"/api/users/{owner_id}", headers=owner_h, json={"role": "admin"}).status_code == 409
+    assert client.patch(f"/api/users/{new_admin['id']}", headers=owner_h, json={"role": "owner"}).status_code == 422
+    assert client.post(f"/api/users/{owner_id}/password", headers=owner_h, json={"password": "PasswordBaru9"}).status_code == 422
+    assert client.delete(f"/api/users/{owner_id}", headers=owner_h).status_code == 409
+
+    # Cross-tenant protection returns 404.
+    assert client.patch(f"/api/users/{other_user_id}", headers=owner_h, json={"role": "viewer"}).status_code == 404
+    assert client.post(f"/api/users/{other_user_id}/password", headers=owner_h, json={"password": "PasswordBaru9"}).status_code == 404
+    assert client.delete(f"/api/users/{other_user_id}", headers=owner_h).status_code == 404
+    assert client.patch(f"/api/users/{new_admin['id']}", headers=other_h, json={"role": "viewer"}).status_code == 404
+    assert client.delete(f"/api/users/{new_admin['id']}", headers=other_h).status_code == 404
+
+    # Change role admin -> viewer -> admin.
+    demoted = client.patch(f"/api/users/{new_admin['id']}", headers=owner_h, json={"role": "viewer"})
+    assert demoted.status_code == 200
+    assert demoted.json()["role"] == "viewer"
+    assert client.get("/api/users", headers=new_admin_h).status_code == 403
+    promoted = client.patch(f"/api/users/{new_admin['id']}", headers=owner_h, json={"role": "admin"})
+    assert promoted.status_code == 200
+    assert promoted.json()["role"] == "admin"
+
+    # Reset member password: old password fails, new password succeeds.
+    assert client.post(f"/api/users/{new_admin['id']}/password", headers=owner_h, json={"password": "short"}).status_code == 422
+    reset = client.post(f"/api/users/{new_admin['id']}/password", headers=owner_h, json={"password": "SandiBaru2026"})
+    assert reset.status_code == 204
+    assert login(client, "rina.gudang@demo.com", "PasswordAman1").status_code == 401
+    assert login(client, "rina.gudang@demo.com", "SandiBaru2026").status_code == 200
+    client.cookies.clear()
+
+    # Deleting a user who acknowledged an alert sets alerts.acked_by = NULL and succeeds (204).
+    with database, database.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO alerts (tenant_id, device_id, kind, severity, raised_at, resolved_at, acked_by, message)
+            VALUES (%s, %s, 'DEVICE_OFFLINE', 'warning', now(), now(), %s, 'Uji hapus acked_by')
+            RETURNING id
+            """,
+            (seed_id("tenant"), seed_id("KRIO-0001"), new_admin["id"]),
+        )
+        alert_id = cur.fetchone()[0]
+    assert client.delete(f"/api/users/{new_admin['id']}", headers=owner_h).status_code == 204
+    with database, database.cursor() as cur:
+        cur.execute("SELECT acked_by FROM alerts WHERE id = %s", (alert_id,))
+        assert cur.fetchone()[0] is None
+    # Deleted user can no longer log in or use an existing token.
+    assert login(client, "rina.gudang@demo.com", "SandiBaru2026").status_code == 401
+    assert client.get("/api/auth/me", headers=new_admin_h).status_code == 401
+
+    # Deleting a user referenced by non-nullable shipment_photo_links.created_by returns 409.
+    with database, database.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO shipment_photo_links (tenant_id, shipment_id, token, created_by)
+            VALUES (%s, %s, %s, %s)
+            RETURNING id
+            """,
+            (seed_id("tenant"), seed_id("active-shipment"), f"audit-link-{uuid.uuid4().hex}", new_viewer["id"]),
+        )
+        link_id = cur.fetchone()[0]
+    blocked = client.delete(f"/api/users/{new_viewer['id']}", headers=owner_h)
+    assert blocked.status_code == 409
+    with database, database.cursor() as cur:
+        cur.execute("DELETE FROM shipment_photo_links WHERE id = %s", (link_id,))
+    assert client.delete(f"/api/users/{new_viewer['id']}", headers=owner_h).status_code == 204
+

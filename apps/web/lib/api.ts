@@ -10,6 +10,7 @@ const CREDENTIALS: RequestCredentials = BASE ? "include" : "same-origin";
 
 export type Role = "owner" | "admin" | "viewer";
 export type User = { id: string; tenant_id: string; email: string; role: Role };
+export type TeamUser = { id: string; email: string; role: Role; created_at: string };
 export type Device = {
   id: string; device_id: string; label: string; link_type: "cellular" | "lora";
   last_seen_at: string | null; reading_at: string | null; temp_c: number | null;

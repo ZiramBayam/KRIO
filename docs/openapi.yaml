@@ -325,6 +325,61 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/devices/{device_id}/track:
+    get:
+      summary: Device Track
+      operationId: device_track_api_devices__device_id__track_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: To
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TrackPoint'
+                title: Response Device Track Api Devices  Device Id  Track Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/readings:
     get:
       summary: Readings
@@ -1483,6 +1538,24 @@ components:
           - type: number
           - type: 'null'
           title: Temp Max C
+        lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lon
+        location_source:
+          anyOf:
+          - type: string
+            enum:
+            - gps
+            - static
+          - type: 'null'
+          title: Location Source
         status:
           type: string
           enum:
@@ -1503,6 +1576,9 @@ components:
       - rssi
       - temp_min_c
       - temp_max_c
+      - lat
+      - lon
+      - location_source
       - status
       title: Device
     DeviceForm:
@@ -1929,6 +2005,24 @@ components:
           - type: number
           - type: 'null'
           title: Temp Max C
+        lat:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Lon
+        location_source:
+          anyOf:
+          - type: string
+            enum:
+            - gps
+            - static
+          - type: 'null'
+          title: Location Source
         status:
           type: string
           enum:
@@ -1953,6 +2047,9 @@ components:
       - rssi
       - temp_min_c
       - temp_max_c
+      - lat
+      - lon
+      - location_source
       - status
       - device_key
       title: RegisteredDevice
@@ -2214,6 +2311,24 @@ components:
       - device_id
       - mode
       title: StartSimulation
+    TrackPoint:
+      properties:
+        ts:
+          type: string
+          format: date-time
+          title: Ts
+        lat:
+          type: number
+          title: Lat
+        lon:
+          type: number
+          title: Lon
+      type: object
+      required:
+      - ts
+      - lat
+      - lon
+      title: TrackPoint
     User:
       properties:
         id:

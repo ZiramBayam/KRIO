@@ -449,6 +449,85 @@ def test_ingest_skips_other_sources_while_device_is_simulated(client, database, 
     assert client.post("/api/ingest", json=background, headers=auth).status_code == 201
 
 
+def test_device_location_and_track(client, database):
+    from services.api.dashboard import MAX_TRACK_POINTS, _downsample_track
+
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+
+    # Seeded LoRa device exposes static location and has no track.
+    lora_id = seed_id("KRIO-0003")
+    lora = client.get(f"/api/devices/{lora_id}", headers=auth).json()
+    assert lora["lat"] == pytest.approx(-7.7956)
+    assert lora["lon"] == pytest.approx(110.3695)
+    assert lora["location_source"] == "static"
+    assert client.get(f"/api/devices/{lora_id}/track", headers=auth).json() == []
+    assert client.get(f"/api/devices/{lora_id}/track", headers=other).status_code == 404
+
+    # Fresh cellular device without GPS has null location until a GPS reading arrives.
+    cell_code = "KRIO-TRACK-01"
+    created = client.post(
+        "/api/devices",
+        json={"device_id": cell_code, "label": "Boks Track Test", "link_type": "cellular"},
+        headers=auth,
+    )
+    assert created.status_code == 201
+    before = created.json()
+    cell_id = before["id"]
+    assert before["lat"] is None and before["lon"] is None and before["location_source"] is None
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    dev_auth = {"X-Device-Key": before["device_key"]}
+    p1 = build_payload(DeviceConfig(cell_code), now - timedelta(minutes=10), 1, 2.5)
+    p1["gps"] = {"lat": -6.1754, "lon": 106.8272}
+    p2 = build_payload(DeviceConfig(cell_code), now - timedelta(minutes=5), 2, 2.7)
+    p2["gps"] = {"lat": -6.1801, "lon": 106.8315}
+    # Newer reading with no GPS should fall back to p2's coordinates.
+    p3 = build_payload(DeviceConfig(cell_code), now - timedelta(minutes=1), 3, 2.9)
+
+    for payload in (p1, p2, p3):
+        assert client.post("/api/ingest", json=payload, headers=dev_auth).status_code == 201
+
+    after = client.get(f"/api/devices/{cell_id}", headers=auth).json()
+    assert after["lat"] == pytest.approx(-6.1801)
+    assert after["lon"] == pytest.approx(106.8315)
+    assert after["location_source"] == "gps"
+
+    track = client.get(
+        f"/api/devices/{cell_id}/track",
+        params={"from": (now - timedelta(hours=1)).isoformat(), "to": now.isoformat()},
+        headers=auth,
+    )
+    assert track.status_code == 200
+    pts = track.json()
+    assert len(pts) == 2
+    assert pts[0]["lat"] == pytest.approx(-6.1754)
+    assert pts[1]["lat"] == pytest.approx(-6.1801)
+
+    # Tenant isolation and >24h range rejection.
+    assert client.get(f"/api/devices/{cell_id}/track", headers=other).status_code == 404
+    too_wide = client.get(
+        f"/api/devices/{cell_id}/track",
+        params={"from": (now - timedelta(hours=25)).isoformat(), "to": now.isoformat()},
+        headers=auth,
+    )
+    assert too_wide.status_code == 400
+    reversed_range = client.get(
+        f"/api/devices/{cell_id}/track",
+        params={"from": now.isoformat(), "to": (now - timedelta(minutes=5)).isoformat()},
+        headers=auth,
+    )
+    assert reversed_range.status_code == 400
+
+    # Downsampling caps at 500 points while keeping first and last coordinates.
+    dense = [{"ts": now + timedelta(seconds=i), "lat": -6.1 - i * 0.0001, "lon": 106.8} for i in range(650)]
+    sampled = _downsample_track(dense)
+    assert len(sampled) == MAX_TRACK_POINTS
+    assert sampled[0] == dense[0]
+    assert sampled[-1] == dense[-1]
+
+
+
 def test_login_sets_http_only_session_cookie(database):
     with TestClient(app, base_url="https://testserver") as browser:
         response = login(browser)

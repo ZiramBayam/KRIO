@@ -1,16 +1,17 @@
 "use client";
 
+import { ExternalLink, Pencil, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { AppShell } from "@/components/AppShell";
 import { AdminEditor } from "@/components/AdminEditor";
-import { Icon } from "@/components/Icon";
+import { AppShell } from "@/components/AppShell";
 import { SignalBars } from "@/components/SignalBars";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, session, type Device, type RegisteredDevice } from "@/lib/api";
 import { ago, deviceStatus, link } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
-export default function Perangkat() {
+export default function PerangkatPage() {
   const { data, error, refresh } = usePoll(() => api<Device[]>("/devices"), 10000);
   const [editor, setEditor] = useState<Device | "new" | null>(null);
   const [linkType, setLinkType] = useState<Device["link_type"]>("cellular");
@@ -23,7 +24,8 @@ export default function Perangkat() {
   const editing = editor && editor !== "new" ? editor : null;
 
   function open(target: Device | "new") {
-    setFailure(""); setCreated(null);
+    setFailure("");
+    setCreated(null);
     setLinkType(target === "new" ? "cellular" : target.link_type);
     setEditor(target);
   }
@@ -33,10 +35,14 @@ export default function Perangkat() {
     const form = new FormData(event.currentTarget);
     const coordinate = (name: string) => (linkType === "lora" ? Number(form.get(name)) : null);
     const body = {
-      label: String(form.get("label")).trim(), device_id: String(form.get("device_id")).trim(),
-      link_type: linkType, static_lat: coordinate("static_lat"), static_lon: coordinate("static_lon"),
+      label: String(form.get("label")).trim(),
+      device_id: String(form.get("device_id")).trim(),
+      link_type: linkType,
+      static_lat: coordinate("static_lat"),
+      static_lon: coordinate("static_lon"),
     };
-    setBusy(true); setFailure("");
+    setBusy(true);
+    setFailure("");
     try {
       if (editing) {
         await api<Device>(`/devices/${editing.id}`, { method: "PUT", body: JSON.stringify(body) });
@@ -49,53 +55,215 @@ export default function Perangkat() {
       }
       refresh();
     } catch (err) {
-      setFailure(err instanceof Error && err.message.includes("already registered")
-        ? "ID perangkat sudah dipakai perangkat lain." : err instanceof Error ? err.message : "Perangkat belum dapat disimpan.");
-    } finally { setBusy(false); }
+      setFailure(
+        err instanceof Error && err.message.includes("already registered")
+          ? "ID perangkat sudah dipakai perangkat lain."
+          : err instanceof Error
+            ? err.message
+            : "Perangkat belum dapat disimpan.",
+      );
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function remove(d: Device) {
     if (!window.confirm(`Hapus ${d.label}? Perangkat yang sudah pernah mengirim data tidak dapat dihapus.`)) return;
     try {
       await api<void>(`/devices/${d.id}`, { method: "DELETE" });
-      setMessage(`${d.label} dihapus.`); refresh();
+      setMessage(`${d.label} dihapus.`);
+      refresh();
     } catch (err) {
-      setMessage(err instanceof Error && err.message.includes("cannot be deleted")
-        ? `${d.label} sudah punya riwayat data atau pengiriman, jadi tetap disimpan untuk audit.`
-        : err instanceof Error ? err.message : "Perangkat belum dapat dihapus.");
+      setMessage(
+        err instanceof Error && err.message.includes("cannot be deleted")
+          ? `${d.label} sudah punya riwayat data atau pengiriman, jadi tetap disimpan untuk audit.`
+          : err instanceof Error
+            ? err.message
+            : "Perangkat belum dapat dihapus.",
+      );
     }
   }
 
-  return <AppShell>
-    <div className="page-head"><div><h1>Manajemen perangkat</h1><p className="sub">Daftar diperbarui setiap 10 detik · {rows.length} perangkat terdaftar</p></div>
-      {canEdit && <button className="btn btn-primary" onClick={() => open("new")}>Tambah perangkat</button>}</div>
-    {message && <p className="note note-info" role="status">{message}</p>}
-    {error && <div className="note note-error" role="alert">{error}<button className="btn btn-ghost btn-sm" onClick={refresh}>Coba lagi</button></div>}
-    {!data && !error && <p className="note" role="status">Memuat daftar perangkat dari server…</p>}
-    <section className="card admin-table-wrap" aria-label="Daftar perangkat"><table className="admin-table">
-      <thead><tr>{["Label", "ID perangkat", "Koneksi", "Status pemantauan", "Sinyal", "Terakhir terlihat", ...(canEdit ? ["Tindakan"] : [])].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
-      <tbody>{rows.map(d => <tr key={d.id}><th scope="row">{d.label}</th>
-        <td className="num">{d.device_id}</td><td>{link(d.link_type)}</td><td><StatusBadge status={deviceStatus(d)} /></td><td><SignalBars rssi={d.rssi} /></td><td>{ago(d.last_seen_at)}</td>
-        {canEdit && <td><div className="admin-actions"><button className="btn btn-ghost btn-sm" aria-label={`Edit ${d.label}`} onClick={() => open(d)}><Icon name="edit" />Edit</button>
-          <button className="btn btn-ghost btn-sm" aria-label={`Hapus ${d.label}`} onClick={() => remove(d)}><Icon name="trash" />Hapus</button></div></td>}</tr>)}</tbody>
-    </table>{data && rows.length === 0 && <p className="panel">Belum ada perangkat. Tambahkan perangkat pertama untuk mulai memantau.</p>}</section>
-    {editor && <AdminEditor title={editing ? "Edit perangkat" : "Tambah perangkat"} onClose={() => setEditor(null)}>
-      {created ? <div className="admin-form">
-        <div className="note note-info" role="status"><span><b>Perangkat {created.device_id} terdaftar</b>Simpan kunci di bawah ke firmware perangkat. Perangkat mengirimkannya sebagai header X-Device-Key setiap kali mengirim data.</span></div>
-        <label className="field">Kunci perangkat<input readOnly className="input num" value={created.device_key} onFocus={(e) => e.currentTarget.select()} /></label>
-        <button className="btn btn-primary" type="button" onClick={() => setEditor(null)}>Selesai</button>
-      </div> : <form className="admin-form" onSubmit={submit}>
-        <label className="field">Label<input autoFocus required name="label" className="input" defaultValue={editing?.label} maxLength={120} /></label>
-        <label className="field">ID perangkat<input required name="device_id" className="input num" defaultValue={editing?.device_id} maxLength={100} pattern="[A-Za-z0-9._\-]+" title="Huruf, angka, titik, garis bawah, atau tanda hubung" /></label>
-        <label className="field">Jenis koneksi<select name="link_type" className="input" value={linkType} onChange={(e) => setLinkType(e.target.value === "lora" ? "lora" : "cellular")}><option value="cellular">Seluler</option><option value="lora">LoRa</option></select></label>
-        {linkType === "lora" && <>
-          <p className="muted">Perangkat LoRa dipasang tetap di gudang, jadi lokasinya wajib diisi.</p>
-          <label className="field">Lintang<input required name="static_lat" className="input num" type="number" step="any" min={-90} max={90} placeholder="-7.7956" /></label>
-          <label className="field">Bujur<input required name="static_lon" className="input num" type="number" step="any" min={-180} max={180} placeholder="110.3695" /></label>
-        </>}
-        {failure && <p className="note note-error" role="alert">{failure}</p>}
-        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? "Menyimpan..." : editing ? "Simpan perubahan" : "Daftarkan perangkat"}</button>
-      </form>}
-    </AdminEditor>}
-  </AppShell>;
+  return (
+    <AppShell>
+      <div className="subpage-head">
+        <div>
+          <h1 className="page-title">Manajemen perangkat</h1>
+          <p className="page-subtitle">
+            Daftar diperbarui setiap 10 detik, total {rows.length} boks pendingin terdaftar.
+          </p>
+        </div>
+        {canEdit && (
+          <button type="button" className="btn-pill-primary" onClick={() => open("new")}>
+            <Plus size={15} />
+            <span>Tambah perangkat</span>
+          </button>
+        )}
+      </div>
+
+      {message && (
+        <div className="note-box is-info" role="status">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="note-box is-error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="btn-ghost is-sm" onClick={refresh}>
+            Coba lagi
+          </button>
+        </div>
+      )}
+      {!data && !error && (
+        <div className="note-box" role="status">
+          Memuat daftar perangkat dari server...
+        </div>
+      )}
+
+      <section className="data-table-wrap" aria-label="Daftar perangkat">
+        <table className="data-table">
+          <thead>
+            <tr>
+              {["Label", "ID perangkat", "Koneksi", "Status pemantauan", "Sinyal", "Terakhir terlihat", "Tindakan"].map((t) => (
+                <th key={t} scope="col" className={t === "Tindakan" ? "is-actions" : undefined}>
+                  {t}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((d) => (
+              <tr key={d.id}>
+                <th scope="row">{d.label}</th>
+                <td className="num">{d.device_id}</td>
+                <td>{link(d.link_type)}</td>
+                <td>
+                  <StatusBadge status={deviceStatus(d)} />
+                </td>
+                <td>
+                  <SignalBars rssi={d.rssi} />
+                </td>
+                <td className="muted">{ago(d.last_seen_at)}</td>
+                <td className="is-actions">
+                  <div className="table-actions">
+                    <Link href={`/devices/?id=${d.id}`} className="btn-ghost is-sm">
+                      <ExternalLink size={13} />
+                      <span>Detail</span>
+                    </Link>
+                    {canEdit && (
+                      <>
+                        <button type="button" className="btn-ghost is-sm" aria-label={`Edit ${d.label}`} onClick={() => open(d)}>
+                          <Pencil size={13} />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost is-sm is-danger-hover"
+                          aria-label={`Hapus ${d.label}`}
+                          onClick={() => remove(d)}
+                        >
+                          <Trash2 size={13} />
+                          <span>Hapus</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {data && rows.length === 0 && (
+          <p className="muted" style={{ padding: 20 }}>
+            Belum ada perangkat. Tambahkan perangkat pertama untuk mulai memantau.
+          </p>
+        )}
+      </section>
+
+      {editor && (
+        <AdminEditor title={editing ? "Edit perangkat" : "Tambah perangkat"} onClose={() => setEditor(null)}>
+          {created ? (
+            <div style={{ display: "grid", gap: 14 }}>
+              <div className="note-box is-info" role="status">
+                <div>
+                  <b>Perangkat {created.device_id} terdaftar</b>
+                  <span>
+                    Simpan kunci di bawah ke firmware perangkat. Perangkat mengirimkannya sebagai header X-Device-Key setiap kali mengirim data.
+                  </span>
+                </div>
+              </div>
+              <label className="field-group">
+                <span>Kunci perangkat</span>
+                <input
+                  readOnly
+                  className="field-input num"
+                  value={created.device_key}
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+              </label>
+              <button type="button" className="btn-pill-primary" onClick={() => setEditor(null)}>
+                Selesai
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={submit} style={{ display: "grid", gap: 8 }}>
+              <label className="field-group">
+                <span>Label boks</span>
+                <input autoFocus required name="label" className="field-input" defaultValue={editing?.label} maxLength={120} />
+              </label>
+              <label className="field-group">
+                <span>ID perangkat</span>
+                <input
+                  required
+                  name="device_id"
+                  className="field-input num"
+                  defaultValue={editing?.device_id}
+                  maxLength={100}
+                  pattern="[A-Za-z0-9._\-]+"
+                  title="Huruf, angka, titik, garis bawah, atau tanda hubung"
+                />
+              </label>
+              <label className="field-group">
+                <span>Jenis koneksi</span>
+                <select
+                  name="link_type"
+                  className="field-input"
+                  value={linkType}
+                  onChange={(e) => setLinkType(e.target.value === "lora" ? "lora" : "cellular")}
+                >
+                  <option value="cellular">Seluler</option>
+                  <option value="lora">LoRa</option>
+                </select>
+              </label>
+              {linkType === "lora" && (
+                <>
+                  <p className="muted" style={{ fontSize: 12.5, marginBottom: 4 }}>
+                    Perangkat LoRa dipasang tetap di gudang, jadi lokasinya wajib diisi.
+                  </p>
+                  <div className="field-row-2">
+                    <label className="field-group">
+                      <span>Lintang</span>
+                      <input required name="static_lat" className="field-input num" type="number" step="any" min={-90} max={90} placeholder="-7.7956" />
+                    </label>
+                    <label className="field-group">
+                      <span>Bujur</span>
+                      <input required name="static_lon" className="field-input num" type="number" step="any" min={-180} max={180} placeholder="110.3695" />
+                    </label>
+                  </div>
+                </>
+              )}
+              {failure && (
+                <div className="note-box is-error" role="alert">
+                  {failure}
+                </div>
+              )}
+              <button type="submit" className="btn-pill-primary" disabled={busy} style={{ marginTop: 8 }}>
+                {busy ? "Menyimpan..." : editing ? "Simpan perubahan" : "Daftarkan perangkat"}
+              </button>
+            </form>
+          )}
+        </AdminEditor>
+      )}
+    </AppShell>
+  );
 }

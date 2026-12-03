@@ -1,38 +1,68 @@
 "use client";
 
+import { Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Icon } from "./Icon";
+import { SegmentedControl } from "./SegmentedControl";
 
 type Theme = "light" | "dark";
 const KEY = "krio.theme";
 
 function apply(theme: Theme) {
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem(KEY, theme);
+  try {
+    localStorage.setItem(KEY, theme);
+  } catch {
+    // ignore storage errors
+  }
+  window.dispatchEvent(new Event("krio:theme"));
 }
+
+const THEME_OPTIONS = [
+  {
+    value: "dark" as const,
+    ariaLabel: "Mode gelap",
+    label: (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+        <Moon size={13} />
+        <span>Gelap</span>
+      </span>
+    ),
+  },
+  {
+    value: "light" as const,
+    ariaLabel: "Mode terang",
+    label: (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+        <Sun size={13} />
+        <span>Terang</span>
+      </span>
+    ),
+  },
+] as const;
 
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme | null>(null);
 
   useEffect(() => {
-    setTheme((document.documentElement.dataset.theme as Theme) ?? "light");
+    const sync = () => {
+      setTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    };
+    sync();
+    window.addEventListener("krio:theme", sync);
+    return () => window.removeEventListener("krio:theme", sync);
   }, []);
 
   if (!theme) return null;
 
   return (
-    <div className="theme-toggle" role="group" aria-label="Mode tampilan">
-      <span>{theme === "dark" ? "Gelap" : "Terang"}</span>
-      <div style={{ display: "flex", gap: 2 }}>
-        <button type="button" aria-pressed={theme === "light"} aria-label="Mode terang"
-          onClick={() => { apply("light"); setTheme("light"); }}>
-          <Icon name="sun" size={16} />
-        </button>
-        <button type="button" aria-pressed={theme === "dark"} aria-label="Mode gelap"
-          onClick={() => { apply("dark"); setTheme("dark"); }}>
-          <Icon name="moon" size={16} />
-        </button>
-      </div>
-    </div>
+    <SegmentedControl
+      options={THEME_OPTIONS}
+      value={theme}
+      ariaLabel="Mode tampilan"
+      onChange={(next) => {
+        apply(next);
+        setTheme(next);
+      }}
+    />
   );
 }

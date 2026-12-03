@@ -152,6 +152,9 @@ export function ForecastFacts({
             ),
         )}
       </div>
+      <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+        Perkiraan, bukan jaminan.
+      </p>
       <div className={`note-box ${breach ? "is-error" : "is-info"}`} role="status">
         {breach ? (
           <div>

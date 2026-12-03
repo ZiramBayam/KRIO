@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, FileDown, SearchX, XCircle } from "lucide-reac
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
+import { AiInfo } from "@/components/AiInfo";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import {
@@ -346,7 +347,10 @@ function Detail() {
             <section className="surface-card is-stack">
               <div className="card-header" style={{ marginBottom: 0 }}>
                 <div style={{ minWidth: 0 }}>
-                  <h2 className="card-title">Prediksi suhu</h2>
+                  <div className="card-title-row">
+                    <h2 className="card-title">Prediksi suhu</h2>
+                    <AiInfo kind="forecast" />
+                  </div>
                   <p className="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
                     Perkiraan suhu 30 dan 60 menit ke depan dari pembacaan terbaru.
                   </p>

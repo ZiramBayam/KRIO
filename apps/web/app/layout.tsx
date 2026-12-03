@@ -25,8 +25,15 @@ export const viewport: Viewport = {
   themeColor: "#080A0F",
 };
 
-// Default to Obsidian Dark unless user explicitly saved "light".
-const THEME_INIT = `try{var s=localStorage.getItem("krio.theme");document.documentElement.dataset.theme=s==="light"?"light":"dark";}catch(e){document.documentElement.dataset.theme="dark";}`;
+// The public landing page defaults to Glacier, while app routes default to Obsidian.
+const THEME_INIT = `(() => {
+  let theme = location.pathname === "/" ? "light" : "dark";
+  try {
+    const saved = localStorage.getItem("krio.theme");
+    if (saved === "light" || saved === "dark") theme = saved;
+  } catch {}
+  document.documentElement.dataset.theme = theme;
+})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

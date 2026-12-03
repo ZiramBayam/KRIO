@@ -1,3 +1,5 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,6 +40,34 @@ class ModelFinalV4Test(unittest.TestCase):
         head, scaler, classifier = final_v4.train_head(x, y)
         self.assertTrue(np.allclose(final_v4.head_probability(x, head),
                                     classifier.predict_proba(scaler.transform(x))[:, 1]))
+
+
+class BerkasModelV4Test(unittest.TestCase):
+    def test_kepala_dan_hasil_tersimpan_cocok_dengan_kartu_model(self):
+        folder = Path(__file__).resolve().parents[2] / "models" / "cv" / "final"
+        raw = (folder / "cv-eye-v4-head.json").read_bytes()
+        head = json.loads(raw)
+        card = json.loads((folder / "cv-eye-v4.json").read_text(encoding="utf-8"))
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), card["head_sha256"])
+        self.assertEqual({len(head[k]) for k in ("mean", "scale", "coefficient")}, {final_v4.FEATURES})
+        self.assertEqual((card["model_version"], card["threshold"], card["logistic_c"], card["supersedes"]),
+                         (final_v4.MODEL_VERSION, final_v4.THRESHOLD, final_v4.STRENGTH, "cv-eye-v3"))
+        self.assertEqual(card["input"]["eye_radius"], final_v4.RADIUS)
+        self.assertEqual(card["train_counts"]["C periode 2-3"], 3915)
+
+    def test_prediksi_tersimpan_sama_dengan_ringkasan_di_kartu(self):
+        import pandas as pd
+
+        folder = Path(__file__).resolve().parents[2] / "models" / "cv" / "final"
+        card = json.loads((folder / "cv-eye-v4.json").read_text(encoding="utf-8"))
+        predictions = pd.read_csv(folder / "cv-eye-v4-predictions.csv")
+        self.assertEqual(len(predictions), 7844)
+        for name, result in card["results"].items():
+            part = predictions[predictions["dataset"] == name]
+            self.assertEqual(len(part), result["n"])
+            self.assertAlmostEqual(float(part["correct"].mean()), result["accuracy"], places=3)
+            predicted = (part["probability_not_fresh"] >= final_v4.THRESHOLD).to_numpy()
+            self.assertEqual(bool(predicted.mean().round(3) == round(result["predicted_not_fresh_share"], 3)), True)
 
 
 class EksporOnnxTest(unittest.TestCase):

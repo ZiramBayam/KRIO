@@ -19,7 +19,7 @@ from services.shelflife.repository import refresh_active
 
 from . import (
     alert_email, auth, dashboard, errors, forecasts, manage, packet_loss, quality, reports,
-    shelflife, simulation, telemetry,
+    shelflife, simulation, telemetry, users,
 )
 from .db import transaction
 
@@ -175,6 +175,7 @@ def health():
 
 
 app.include_router(auth.router, prefix="/api")
+app.include_router(users.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(shelflife.router, prefix="/api")
 app.include_router(forecasts.router, prefix="/api")

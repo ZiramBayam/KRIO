@@ -51,7 +51,7 @@ export type Simulation = {
 
 export type QualityCheck = {
   id: string; stage: "before" | "after"; freshness_class: string | null;
-  confidence: number | null; low_confidence: boolean | null; created_at: string;
+  confidence: number | null; low_confidence: boolean | null; model_version?: string | null; created_at: string;
 };
 export type PhotoLink = { token: string; url: string; expires_at: string };
 

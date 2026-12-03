@@ -46,8 +46,8 @@ def sheet(items: list[dict], path: str | Path, columns: int = 6, rows: int = 8, 
             spine.set_edgecolor(colour)
             spine.set_linewidth(2.5)
     if title:
-        figure.suptitle(title, fontsize=11)
-    figure.tight_layout()
+        figure.suptitle(title, fontsize=11, y=0.995)
+    figure.tight_layout(rect=(0, 0, 1, 0.97 if title else 1))
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(path, dpi=70, pil_kwargs={"quality": 85} if str(path).endswith(".jpg") else {})
     plt.close(figure)

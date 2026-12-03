@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Sun,
   Truck,
+  Users,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -33,6 +34,12 @@ const DESKTOP_NAV = [
   { href: "/simulasi/", label: "Simulasi", match: (p: string) => p.startsWith("/simulasi") },
 ];
 
+const TIM_NAV_ITEM = {
+  href: "/tim/",
+  label: "Tim",
+  match: (p: string) => p.startsWith("/tim"),
+};
+
 const APP_ROUTES = new Set([
   "/dashboard",
   "/devices",
@@ -42,6 +49,7 @@ const APP_ROUTES = new Set([
   "/produk",
   "/alerts",
   "/simulasi",
+  "/tim",
 ]);
 
 const ROLE_LABEL: Record<User["role"], string> = {
@@ -161,16 +169,22 @@ export function PersistentShell({ children }: { children: ReactNode }) {
     [searchOpen, standalone],
   );
 
+  const visibleNav = useMemo(
+    () => (user && user.role !== "viewer" ? [...DESKTOP_NAV, TIM_NAV_ITEM] : DESKTOP_NAV),
+    [user?.role],
+  );
+
   const activeIndex = useMemo(() => {
-    const idx = DESKTOP_NAV.findIndex((item) => item.match(path));
-    return idx >= 0 ? idx : 0;
-  }, [path]);
+    const idx = visibleNav.findIndex((item) => item.match(path));
+    return idx;
+  }, [path, visibleNav]);
 
   const activeIndexRef = useRef(activeIndex);
   activeIndexRef.current = activeIndex;
   const sliderTargetRef = useRef<{ x: number; w: number }>({ x: -1, w: -1 });
 
   function measureActiveTab(idx: number) {
+    if (idx < 0) return null;
     const nav = navRef.current;
     const activeTab = tabRefs.current[idx];
     if (!nav || !activeTab) return null;
@@ -194,8 +208,15 @@ export function PersistentShell({ children }: { children: ReactNode }) {
     }
 
     const slider = sliderRef.current;
+    if (!slider) return;
+    if (activeIndex < 0) {
+      gsap.killTweensOf(slider);
+      gsap.set(slider, { opacity: 0 });
+      prevActiveIndexRef.current = -1;
+      return;
+    }
     const m = measureActiveTab(activeIndex);
-    if (!slider || !m) return;
+    if (!m) return;
 
     const prevTarget = sliderTargetRef.current;
     const targetMoved =
@@ -253,7 +274,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [standalone, hasUser, activeIndex, activeAlertCount]);
+  }, [standalone, hasUser, activeIndex, activeAlertCount, visibleNav.length]);
 
   // Mount-only ResizeObserver & fonts-ready resync (kills stale tweens before snapping)
   useLayoutEffect(() => {
@@ -440,7 +461,8 @@ export function PersistentShell({ children }: { children: ReactNode }) {
   if (standalone) return <>{children}</>;
   if (!checkedAuth || !user) return null;
 
-  const isMoreActive = path.startsWith("/produk") || path.startsWith("/simulasi");
+  const canSeeTeam = user.role !== "viewer";
+  const isMoreActive = path.startsWith("/produk") || path.startsWith("/simulasi") || (canSeeTeam && path.startsWith("/tim"));
 
   return (
     <div className="app-frame">
@@ -455,7 +477,7 @@ export function PersistentShell({ children }: { children: ReactNode }) {
 
         <nav className="pill-nav" ref={navRef} aria-label="Navigasi utama">
           <span className="nav-slider" ref={sliderRef} aria-hidden="true" />
-          {DESKTOP_NAV.map((item, idx) => {
+          {visibleNav.map((item, idx) => {
             const active = idx === activeIndex;
             return (
               <Link
@@ -527,6 +549,17 @@ export function PersistentShell({ children }: { children: ReactNode }) {
                 <div className="profile-role">{ROLE_LABEL[user.role]}</div>
               </div>
               <div className="profile-divider" />
+              {user.role === "owner" && (
+                <Link
+                  href="/tim/"
+                  className="btn-ghost"
+                  onClick={() => setProfileOpen(false)}
+                  style={{ justifyContent: "flex-start" }}
+                >
+                  <Users size={15} />
+                  <span>Kelola tim</span>
+                </Link>
+              )}
               <button type="button" className="btn-ghost" onClick={toggleTheme} style={{ justifyContent: "space-between" }}>
                 <span>Mode tampilan</span>
                 <span className="chip">{theme === "dark" ? "Gelap" : "Terang"}</span>
@@ -626,6 +659,19 @@ export function PersistentShell({ children }: { children: ReactNode }) {
                 <span />
                 <span className="sub-chev"><ChevronRight size={15} /></span>
               </Link>
+              {canSeeTeam && (
+                <Link href="/tim/" className="sub-item" onClick={() => setMoreOpen(false)}>
+                  <span className="sub-tile"><Users size={16} /></span>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="sub-title">Tim</div>
+                    <div className="sub-meta">
+                      {user.role === "owner" ? "Kelola anggota dan peran akses usaha" : "Daftar anggota dan peran usaha"}
+                    </div>
+                  </div>
+                  <span />
+                  <span className="sub-chev"><ChevronRight size={15} /></span>
+                </Link>
+              )}
               <div className="profile-divider" style={{ margin: "6px 0" }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                 <div style={{ minWidth: 0 }}>

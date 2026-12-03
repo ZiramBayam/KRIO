@@ -1,0 +1,64 @@
+# Log eksekusi notebook final cv-eye-v4 (Kaggle)
+
+Sumber: `ml/notebooks/29_model_final_v4.ipynb`, dijalankan di Kaggle sebagai kernel `anthonysaputra/krio-final-model-v4`
+(privat), GPU, pada commit c367c381244b385438402304deea5fa602364ce6, 3 Desember 2026.
+Isi di bawah adalah log asli kernel (stdout dan stderr), tidak diubah, hanya diformat satu entri per baris
+dengan detik sejak mulai. Notebook ber-output (gambar dan tabel) tidak bisa diunduh lewat Kaggle CLI; plot dan
+metrik hasilnya ada di `cv-eye-v4-ringkasan.png`, `cv-eye-v4-contoh/`, `cv-eye-v4.json`, dan `cv-eye-v4-predictions.csv`.
+SHA-256 ONNX di log sama dengan yang tercatat di `cv-eye-v4.json`.
+
+[      5.9s stderr] /usr/local/lib/python3.13/dist-packages/nbformat/validator.py:434: MissingIDFieldWarning: Cell is missing an id field, this will become a hard error in future nbformat versions. You may want to use `normalize()` on your notebooks before validations (available since nbformat 5.1.4). Previous versions of nbformat are fixing this issue transparently, and will stop doing so in the future.
+[      5.9s stderr]   _validate(nbdict, ref, version, version_minor, relax_add_props)
+[      6.6s stderr] 0.00s - Debugger warning: It seems that frozen modules are being used, which may
+[      6.6s stderr] 0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+[      6.6s stderr] 0.00s - to python to disable frozen modules.
+[      6.6s stderr] 0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+[      7.2s stderr] 0.00s - Debugger warning: It seems that frozen modules are being used, which may
+[      7.2s stderr] 0.00s - make the debugger miss breakpoints. Please pass -Xfrozen_modules=off
+[      7.2s stderr] 0.00s - to python to disable frozen modules.
+[      7.2s stderr] 0.00s - Note: Debugging will proceed. Set PYDEVD_DISABLE_FILE_VALIDATION=1 to disable this validation.
+[     15.0s stdout] c367c381244b385438402304deea5fa602364ce6
+[     23.5s stdout] data latih (C periode 2-3): 3915 | tidak segar: 1146
+[     23.5s stdout] C gelombang 1 foto: 475 | tidak segar: 160
+[     23.5s stdout] D foto: 2503 | tidak segar: 1727
+[     23.5s stdout] MFED foto: 4052 | tidak segar: 1473
+[     23.5s stdout] Dataset baru (tambahan) foto: 814 | tidak segar: 383
+[    122.4s stdout] (3915, 768) (475, 768) 77 detik
+[    124.0s stdout] angka yang dipelajari: 769 | iterasi: 29
+[    124.6s stderr] /usr/local/lib/python3.13/dist-packages/torch/__init__.py:2254: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+[    124.6s stderr]   if not condition:
+[    124.6s stderr] 
+[    124.6s stderr] /usr/local/lib/python3.13/dist-packages/torch/__init__.py:2254: TracerWarning: Converting a tensor to a Python boolean might cause the trace to be incorrect. We can't record the data flow of Python values, so this value will be treated as a constant in the future. This means that the trace might not generalize to other inputs!
+[    124.6s stderr]   if not condition:
+[    319.4s stdout] selisih peluang terbesar ONNX vs pelatihan: 2.6887083179882865e-06 | tebakan berbeda: 0 dari 475
+[    439.6s stdout] C gelombang 1 475 foto 120 detik
+[   1286.5s stdout] D 2503 foto 847 detik
+[   2359.1s stdout] MFED 4052 foto 1073 detik
+[   2625.0s stdout] Dataset baru (tambahan) 814 foto 266 detik
+[   2638.6s stdout] ['C_gelombang_1_acak.jpg', 'C_gelombang_1_salah.jpg', 'D_acak.jpg', 'D_salah.jpg', 'MFED_acak.jpg', 'MFED_salah.jpg', 'dataset_baru_acak.jpg', 'dataset_baru_salah.jpg']
+[   2653.8s stdout] C gelombang 1 475 foto, 10 halaman
+[   2736.2s stdout] D 2503 foto, 53 halaman
+[   2861.9s stdout] MFED 4052 foto, 85 halaman
+[   2864.3s stdout] {
+[   2864.3s stdout]  "model_version": "cv-eye-v4",
+[   2864.3s stdout]  "onnx_bytes": 343149326,
+[   2864.3s stdout]  "onnx_sha256": "85b31615c0d99fbd1ef429512dc8c1e17be359908f9396f2d69e3f0de2b90e6d",
+[   2864.3s stdout]  "train_counts": {
+[   2864.3s stdout]   "C periode 2-3": 3915,
+[   2864.3s stdout]   "tidak segar": 1146
+[   2864.3s stdout]  }
+[   2864.3s stdout] }
+[   2870.2s stderr] /usr/local/lib/python3.13/dist-packages/mistune.py:435: SyntaxWarning: invalid escape sequence '\|'
+[   2870.2s stderr]   cells[i][c] = re.sub('\\\\\|', '|', cell)
+[   2870.3s stderr] /usr/local/lib/python3.13/dist-packages/nbconvert/filters/filter_links.py:36: SyntaxWarning: invalid escape sequence '\_'
+[   2870.3s stderr]   text = re.sub(r'_', '\_', text) # Escape underscores in display text
+[   2871.0s stderr] [NbConvertApp] Converting notebook __notebook__.ipynb to notebook
+[   2871.2s stderr] [NbConvertApp] Writing 1852535 bytes to __notebook__.ipynb
+[   2873.7s stderr] [NbConvertApp] Converting notebook __notebook__.ipynb to html
+[   2874.2s stderr] [NbConvertApp] Support files will be in __results___files/
+[   2874.2s stderr] [NbConvertApp] Making directory __results___files
+[   2874.2s stderr] [NbConvertApp] Making directory __results___files
+[   2874.2s stderr] [NbConvertApp] Making directory __results___files
+[   2874.2s stderr] [NbConvertApp] Making directory __results___files
+[   2874.2s stderr] [NbConvertApp] Making directory __results___files
+[   2874.2s stderr] [NbConvertApp] Writing 381243 bytes to __results__.html

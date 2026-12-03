@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from ml.cv import dataset
+from ml.cv import dataset, newset
 from ml.cv.labels import BINARY_CLASSES, binary_targets
 from ml.cv.protocols import CROSS_SESSION, binary_folds, cross_session_mean, protocols
 from ml.cv.views import eye_view
@@ -91,7 +91,7 @@ def frozen_sweep(merged: pd.DataFrame, folds: dict, fish_count: int, record: Rec
                    training=training, **evaluate(joined, y, folds, appended, training))
 
 
-def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) -> None:
+def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args, predict: dict | None = None) -> None:
     import timm
     import torch
     from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
@@ -219,6 +219,12 @@ def finetune(merged, folds, fish_count, chosen: dict, record: Recorder, args) ->
                      "optimizer": optimizer.state_dict(), "scaler": scaler.state_dict(),
                      "epoch": epoch + 1, "history": history, "lowest": lowest}, folder / "last.pt")
                 print(strategy, scenario, history[-1], flush=True)
+            for label, table in (predict or {}).items():
+                folder_out = args.output / f"{label}_predictions"
+                folder_out.mkdir(parents=True, exist_ok=True)
+                other = DataLoader(Eyes(table, mean, std, False), batch_size=96, num_workers=4)
+                other_logits, _ = train.predict_logits(model, other, "cuda")
+                np.save(folder_out / f"{strategy}_{scenario}".replace(" ", "_"), other_logits)
             smooth = binary_scores(*train.predict_logits(average, check, "cuda"))
             scores[scenario] = history[-1]["balanced_accuracy"]
             record.add(stage=2, method=strategy, scenario=scenario, radius=radius, colour=colour,
@@ -239,6 +245,9 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--workdir", type=Path, default=Path("/tmp/cv"))
     parser.add_argument("--epochs", type=int, default=6)
+    parser.add_argument("--finetune-only", action="store_true", help="lewati sapuan ciri beku; pakai konfigurasi terpilih")
+    parser.add_argument("--new", action="store_true", help="juga tebak dataset mata baru (Kaggle dataset terlampir)")
+    parser.add_argument("--c1", action="store_true", help="juga tebak foto mata Dataset C periode 1")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     previous = sorted(args.inputs.rglob("optimize_eye.json"))
@@ -253,8 +262,13 @@ def main() -> int:
     )
     folds = protocols(fish)
     print({"C": len(fish), **{n: len(f) for n, f in extras.items()}}, flush=True)
+    new = newset.load_new(args.inputs).assign(target=0) if args.new else None
+    if new is not None:
+        new.to_csv(args.output / "new_manifest.csv", index=False)
     done = [r for r in record.rows if r["stage"] == 1]
-    if any(r["method"] == "gabungan tiga backbone" for r in done):
+    if args.finetune_only:
+        chosen = {"radius": 0.36, "colour": "asli", "training": "C + MFED + D"}
+    elif any(r["method"] == "gabungan tiga backbone" for r in done):
         chosen = max((r for r in done if r["method"] == SWEEP_BACKBONE), key=lambda r: r["selection"])
     else:
         record.rows[:] = [r for r in record.rows if r["stage"] != 1]
@@ -263,7 +277,13 @@ def main() -> int:
             (r for r in record.rows if r["stage"] == 1 and r["method"] == SWEEP_BACKBONE),
             key=lambda r: r["selection"],
         )
-    finetune(merged, folds, len(fish), chosen, record, args)
+    predict = {"new": new} if new is not None else {}
+    if args.c1:
+        every = dataset.load_fish_eyes(args.inputs, args.workdir)
+        first = every[every["period"] == 1].reset_index(drop=True)
+        first[["path"]].assign(y=binary_targets(first["target"]), target=0).to_csv(args.output / "c1_manifest.csv", index=False)
+        predict["c1"] = first[["path"]].assign(target=0)
+    finetune(merged, folds, len(fish), chosen, record, args, predict)
     return 0
 
 

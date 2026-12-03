@@ -1,23 +1,32 @@
+import { ArrowRight } from "lucide-react";
+import { formatDistanceKm } from "@/lib/geocode";
+
 export interface RouteLineProps {
   origin: string;
   destination: string;
+  distanceKm?: number | null;
   className?: string;
 }
 
-export function RouteLine({ origin, destination, className = "" }: RouteLineProps) {
+export function RouteLine({ origin, destination, distanceKm = null, className = "" }: RouteLineProps) {
+  const distText = formatDistanceKm(distanceKm);
+
   return (
-    <div className={`route-line ${className}`.trim()} role="group" aria-label={`Rute: ${origin} ke ${destination}`}>
-      <div className="route-endpoint">
-        <span className="route-dot" aria-hidden="true" />
-        <span className="route-label">{origin}</span>
+    <div
+      className={`route-line ${className}`.trim()}
+      role="group"
+      aria-label={`Rute dari ${origin} ke ${destination}${distText ? `, sekitar ${distText}` : ""}`}
+    >
+      <div className="route-inline-flow">
+        <span className="route-label" title={origin}>
+          {origin}
+        </span>
+        <ArrowRight size={14} strokeWidth={2} className="route-inline-arrow" aria-hidden="true" />
+        <span className="route-label" title={destination}>
+          {destination}
+        </span>
       </div>
-      <div className="route-connector" aria-hidden="true">
-        <span className="route-dash" />
-      </div>
-      <div className="route-endpoint">
-        <span className="route-dot route-dot-destination" aria-hidden="true" />
-        <span className="route-label">{destination}</span>
-      </div>
+      {distText && <span className="route-dist-text num">{distText}</span>}
     </div>
   );
 }

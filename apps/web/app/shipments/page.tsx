@@ -1,8 +1,8 @@
 "use client";
 
-import { ChevronRight, Plus, RefreshCw, Truck } from "lucide-react";
+import { ChevronRight, Plus, RefreshCw, Thermometer, Truck } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AdminEditor } from "@/components/AdminEditor";
 import { AppShell } from "@/components/AppShell";
 import { RouteLine } from "@/components/RouteLine";
@@ -17,7 +17,9 @@ import {
   lifecycleLabel,
   SHIPMENT_STATUS_LABEL,
   stamp,
+  temp,
 } from "@/lib/format";
+import { loadAllShipmentRoutes, type SavedShipmentRoute } from "@/lib/geocode";
 import { usePoll } from "@/lib/usePoll";
 
 export default function ShipmentsPage() {
@@ -30,6 +32,11 @@ export default function ShipmentsPage() {
   const [editor, setEditor] = useState(false);
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<string>("all");
+  const [savedRoutes, setSavedRoutes] = useState<Record<string, SavedShipmentRoute>>({});
+
+  useEffect(() => {
+    setSavedRoutes(loadAllShipmentRoutes());
+  }, [shipments.data]);
 
   const rows = useMemo(() => shipments.data ?? [], [shipments.data]);
   const activeAlerts = useMemo(() => alerts.data ?? [], [alerts.data]);
@@ -130,40 +137,48 @@ export default function ShipmentsPage() {
         {list.length > 0 && (
           <div className="bento-grid-2">
             {list.map((s) => {
+              const dev = devicesById.get(s.device_id);
               const cond = conditionStatus(s, {
                 alerts: activeAlerts,
-                device: devicesById.get(s.device_id),
+                device: dev,
               });
+              const routeMeta = savedRoutes[s.id];
               return (
                 <Link
                   key={s.id}
                   href={`/shipments/detail/?id=${encodeURIComponent(s.id)}`}
                   className="inner-panel shipment-card-link"
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+                  <div className="shipment-card-top">
                     <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
                       <span className={`sub-tile${cond ? ` is-${cond}` : ""}`}>
                         <Truck size={15} />
                       </span>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 700, fontSize: 15, color: "var(--ink-primary)" }}>{s.product_name}</div>
-                        <div className="muted" style={{ fontSize: 12.5 }}>
-                          Perangkat: {s.device_label}
+                        <div className="shipment-card-title">{s.product_name}</div>
+                        <div className="muted shipment-card-meta">
+                          <span>{s.device_label}</span>
+                          {s.handler_name && <span>, sopir {s.handler_name}</span>}
                         </div>
-                        {s.handler_name && (
-                          <div className="muted" style={{ fontSize: 12.5 }}>
-                            Penanggung jawab: {s.handler_name}
-                          </div>
-                        )}
                       </div>
                     </div>
                     <div className="shipment-badge-row">
+                      {dev?.temp_c != null && (
+                        <span className={`shipment-temp-chip num${cond ? ` is-${cond}` : ""}`}>
+                          <Thermometer size={12} aria-hidden="true" />
+                          <span>{temp(dev.temp_c)}</span>
+                        </span>
+                      )}
                       <span className="chip">{lifecycleLabel(s)}</span>
                       {cond && <StatusBadge status={cond} />}
                     </div>
                   </div>
 
-                  <RouteLine origin={s.origin} destination={s.destination} />
+                  <RouteLine
+                    origin={s.origin}
+                    destination={s.destination}
+                    distanceKm={routeMeta?.distanceKm}
+                  />
 
                   <div className="shipment-card-foot">
                     <span className="muted">Mulai {stamp(s.started_at)}</span>
@@ -180,7 +195,7 @@ export default function ShipmentsPage() {
       </section>
 
       {editor && (
-        <AdminEditor title="Mulai pengiriman" onClose={() => setEditor(false)}>
+        <AdminEditor title="Mulai pengiriman" wide onClose={() => setEditor(false)}>
           <ShipmentForm
             devices={devices.data ?? []}
             products={products.data ?? []}

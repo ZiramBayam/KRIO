@@ -157,7 +157,7 @@ export function compareFreshness(
     beforeLabel: beforeDesc.label,
     afterLabel: afterDesc.label,
     tone: "safe",
-    summary: "Foto sesudah tampak lebih segar; periksa kesamaan cahaya dan fokus kedua foto.",
+    summary: "Foto sesudah tampak lebih segar. Periksa kesamaan cahaya dan fokus kedua foto.",
   };
 }
 
@@ -189,7 +189,7 @@ export function checkDiscrepancy(
       tone: "warning",
       title: "Hasil visual berbeda dengan estimasi suhu",
       message:
-        "Hasil visual tidak sejalan dengan estimasi suhu. Suhu tampak terjaga, tetapi foto menunjukkan ikan kurang segar. Kedua angka ditampilkan apa adanya; periksa ikan secara langsung.",
+        "Hasil visual tidak sejalan dengan estimasi suhu. Suhu tampak terjaga, tetapi foto menunjukkan ikan kurang segar. Kedua angka ditampilkan apa adanya, jadi periksa ikan secara langsung.",
     };
   }
 
@@ -202,7 +202,7 @@ export function checkDiscrepancy(
       tone: "warning",
       title: "Hasil visual berbeda dengan estimasi suhu",
       message:
-        "Estimasi suhu menunjukkan umur simpan tinggal sedikit, tetapi foto tampak segar. Kedua angka ditampilkan apa adanya; periksa ikan secara langsung.",
+        "Estimasi suhu menunjukkan umur simpan tinggal sedikit, tetapi foto tampak segar. Kedua angka ditampilkan apa adanya, jadi periksa ikan secara langsung.",
     };
   }
 

@@ -462,7 +462,7 @@ export default function DashboardPage() {
                       <sup>{"\u00b0C"}</sup>
                     </>
                   ) : (
-                    <span style={{ fontSize: 30, fontWeight: 700 }}>
+                    <span className="hero-value-text">
                       {devices.length > 0 && stats.onlineCount === 0
                         ? "Semua offline"
                         : devicesPoll.data
@@ -475,11 +475,11 @@ export default function DashboardPage() {
                   {devices.length > 0
                     ? stats.onlineCount > 0
                       ? `${stats.safe} dari ${stats.onlineCount} boks aktif dalam batas aman, ${activeShipments.length} pengiriman berjalan`
-                      : "Semua boks sedang offline; menunggu data terbaru"
+                      : "Semua boks sedang offline, menunggu data terbaru"
                     : "Tambahkan boks pendingin untuk mulai memantau suhu secara langsung"}
                   {stats.offline > 0 && (
                     <span className="hero-offline-note">
-                      {" · "}
+                      {". "}
                       {stats.offline} boks tidak dihitung (offline)
                     </span>
                   )}
@@ -544,7 +544,7 @@ export default function DashboardPage() {
                       <sup>%</sup>
                     </>
                   ) : (
-                    <span>{"\u2014"}</span>
+                    <span>-</span>
                   )}
                 </div>
                 <div className="mini-kpi-meter" aria-hidden="true">
@@ -937,7 +937,7 @@ export default function DashboardPage() {
       />
 
       {newShipOpen && (
-        <AdminEditor title="Mulai pengiriman" onClose={() => setNewShipOpen(false)}>
+        <AdminEditor title="Mulai pengiriman" wide onClose={() => setNewShipOpen(false)}>
           <ShipmentForm
             devices={devices}
             products={products}

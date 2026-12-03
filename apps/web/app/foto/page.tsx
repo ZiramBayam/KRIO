@@ -74,7 +74,7 @@ export default function PhotoUploadPage() {
       <div className="courier-card">
         <div className="brand">
           <BrandMark size={28} />
-          <span className="brand-name">krio</span>
+          <span className="brand-name">KRIO</span>
         </div>
 
         <div>

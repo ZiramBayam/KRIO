@@ -20,7 +20,7 @@ const BUILDING_SVG =
   '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 14V5.5L8 2l5.5 3.5V14"/><path d="M5.5 14V9.5h5V14"/><path d="M6 6.5h4"/></svg>';
 
 /**
- * Custom HTML/CSS Leaflet DivIcon — avoids bundler issues with Leaflet's default PNG markers.
+ * Custom HTML/CSS Leaflet DivIcon, avoids bundler issues with Leaflet's default PNG markers.
  * Cellular devices render as colored circles; LoRa devices render as rounded squares with a building glyph.
  * Stale devices render gray regardless of their last known temperature.
  */

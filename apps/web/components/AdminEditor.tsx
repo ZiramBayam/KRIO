@@ -8,10 +8,12 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 export function AdminEditor({
   title,
   onClose,
+  wide = false,
   children,
 }: {
   title: string;
   onClose: () => void;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -72,7 +74,7 @@ export function AdminEditor({
   return (
     <dialog
       ref={dialog}
-      className="admin-editor"
+      className={`admin-editor${wide ? " is-wide" : ""}`}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

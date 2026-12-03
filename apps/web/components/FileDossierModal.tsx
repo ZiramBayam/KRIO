@@ -349,7 +349,7 @@ export function FileDossierModal({
                   {stale && <span className="chip">Data lama</span>}
                   <span className="fd-net-label">
                     {stale
-                      ? `Terputus · terakhir ${ago(device.reading_at ?? device.last_seen_at)}`
+                      ? `Terputus, terakhir ${ago(device.reading_at ?? device.last_seen_at)}`
                       : `${signalText(device.rssi)}, diperbarui ${ago(device.last_seen_at)}`}
                   </span>
                 </div>
@@ -358,7 +358,7 @@ export function FileDossierModal({
                 </h3>
                 <div className="fd-vessel-line">
                   {shipment
-                    ? `${device.label}, kode ${device.device_id}${shipment.handler_name ? ` · Penanggung jawab: ${shipment.handler_name}` : ""}`
+                    ? `${device.label}, kode ${device.device_id}${shipment.handler_name ? `, penanggung jawab: ${shipment.handler_name}` : ""}`
                     : `Kode perangkat ${device.device_id}, belum ada pengiriman aktif`}
                 </div>
               </div>

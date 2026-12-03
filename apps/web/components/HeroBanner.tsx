@@ -1,5 +1,5 @@
-import { StatusBadge } from "./StatusBadge";
 import type { Status } from "@/lib/format";
+import { StatusBadge } from "./StatusBadge";
 
 export interface HeroBannerProps {
   status: Status;
@@ -13,9 +13,9 @@ export interface HeroBannerProps {
 
 export function HeroBanner({ status, title, detail, stat }: HeroBannerProps) {
   return (
-    <section className={`hero-banner hero-banner-${status}`}>
+    <section className={`hero-banner is-${status}`}>
       <div className="hero-banner-main">
-        <div className="hero-banner-status">
+        <div>
           <StatusBadge status={status} />
         </div>
         <h2 className="hero-banner-title">{title}</h2>

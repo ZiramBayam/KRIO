@@ -3,6 +3,7 @@
 import { Clock, Thermometer } from "lucide-react";
 import { api, type Forecast } from "@/lib/api";
 import { clock, FORECAST_FRESH_MS, temp } from "@/lib/format";
+import type { ReadingBucket } from "@/lib/useTimeRange";
 import { usePoll } from "@/lib/usePoll";
 
 type Point = { x: number; temp_c: number | null; buffered?: boolean; f30?: number | null; f60?: number | null };
@@ -28,12 +29,15 @@ export function useForecasts(deviceId: string | undefined, fromMs: number | null
   );
 }
 
-/** Hanya mengembalikan prediksi dengan issued_at dalam batas segar (25 menit, FRESH di services/api/forecasts.py). */
+/** Batas segar 25 menit mengikuti jam perangkat, termasuk horizon demo yang dipercepat. */
 export function freshForecasts(rows: Forecast[] | null | undefined, now = Date.now()): Forecast[] {
   if (!rows?.length) return [];
   return rows.filter((r) => {
     const issued = Date.parse(r.issued_at);
-    return Number.isFinite(issued) && now - issued <= FORECAST_FRESH_MS;
+    const elapsed = Date.parse(r.target_ts) - issued;
+    const horizon = r.horizon_min * 60_000;
+    const ratio = elapsed > 0 ? Math.min(1, elapsed / horizon) : 1;
+    return Number.isFinite(issued) && now - issued <= FORECAST_FRESH_MS * ratio;
   });
 }
 
@@ -68,25 +72,66 @@ function latestIssuedAt(rows: Forecast[] | null | undefined): string | null {
   return newest;
 }
 
+const BUCKET_MS: Record<ReadingBucket, number> = { "10s": 10000, "1m": 60000, "5m": 300000, "1h": 3600000 };
+
+function outsideRange(temperature: number, min: number | null, max: number | null): boolean {
+  return (max != null && temperature > max) || (min != null && temperature < min);
+}
+
+export function consecutiveBreachStart(
+  points: Point[],
+  min: number | null,
+  max: number | null,
+  latestReading: string | null,
+  bucket: ReadingBucket,
+  maxGapMs: number,
+): number | null {
+  const last = points.at(-1);
+  if (!last || !latestReading || Math.abs(Date.parse(latestReading) - last.x) > BUCKET_MS[bucket]) return null;
+  let start: number | null = null;
+  for (let i = points.length - 1; i >= 0; i--) {
+    const { x, temp_c } = points[i];
+    if (temp_c == null || !outsideRange(temp_c, min, max)) break;
+    if (start != null && start - x > Math.max(maxGapMs, BUCKET_MS[bucket])) break;
+    start = x;
+  }
+  return start;
+}
+
 /** The newest 30 and 60 minute forecasts, compared with the product's safe range. */
 export function ForecastFacts({
   rows,
   min,
   max,
+  currentTemp,
+  breachedSince,
   stale = false,
   now = Date.now(),
 }: {
   rows: Forecast[] | null | undefined;
   min: number | null;
   max: number | null;
+  currentTemp: number | null;
+  breachedSince?: number | null;
   stale?: boolean;
   now?: number;
 }) {
   const lastIssued = latestIssuedAt(rows);
+  const outside = (value: number) => outsideRange(value, min, max);
+  const alreadyOutside = currentTemp != null && outside(currentTemp);
+  const currentStatus = alreadyOutside ? (
+    <div className="note-box is-error" role="status">
+      <div>
+        <b>Suhu sudah di luar rentang aman</b>
+        {breachedSince != null && <span>sejak {clock(new Date(breachedSince)).slice(0, 5)}</span>}
+      </div>
+    </div>
+  ) : null;
 
   if (stale) {
     return (
       <div className="forecast-paused">
+        {currentStatus}
         <div className="note-box" role="status">
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <Clock size={16} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
@@ -105,13 +150,14 @@ export function ForecastFacts({
     );
   }
 
-  const fresh = freshForecasts(rows, now);
+  const fresh = freshForecasts(rows, now).filter((row) => row.issued_at === lastIssued);
   const f30 = latest(fresh, 30);
   const f60 = latest(fresh, 60);
 
   if (!f30 && !f60) {
     return (
       <div className="forecast-paused">
+        {currentStatus}
         <div className="note-box" role="status">
           <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
             <Clock size={16} style={{ marginTop: 2, flexShrink: 0 }} aria-hidden="true" />
@@ -130,7 +176,6 @@ export function ForecastFacts({
     );
   }
 
-  const outside = (v: number) => (max != null && v > max) || (min != null && v < min);
   const breach = [f30, f60].find((f) => f && outside(f.predicted_c));
 
   return (
@@ -151,7 +196,7 @@ export function ForecastFacts({
                     color: outside(f.predicted_c) ? "var(--color-critical)" : "var(--ink-primary)",
                   }}
                 >
-                  {temp(f.predicted_c)}
+                  {temp(f.predicted_c, 2)}
                 </div>
                 <div className="muted" style={{ fontSize: 12 }}>
                   Untuk pukul {clock(f.target_ts).slice(0, 5)}
@@ -163,7 +208,7 @@ export function ForecastFacts({
       <p className="muted" style={{ fontSize: 12, margin: 0 }}>
         Perkiraan, bukan jaminan.
       </p>
-      <div className={`note-box ${breach ? "is-error" : "is-info"}`} role="status">
+      {currentStatus ?? <div className={`note-box ${breach ? "is-error" : "is-info"}`} role="status">
         {breach ? (
           <div>
             <b>Diperkirakan keluar dari rentang aman sekitar pukul {clock(breach.target_ts).slice(0, 5)}</b>
@@ -175,7 +220,7 @@ export function ForecastFacts({
             <span>Perkiraan suhu untuk satu jam ke depan berdasarkan data terbaru.</span>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

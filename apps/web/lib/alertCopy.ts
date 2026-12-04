@@ -63,12 +63,12 @@ export function alertAdvice(alert: Alert): string | null {
   }
 }
 
-function formatTempValue(raw: string): string {
+function formatTempValue(raw: string, digits = 1): string {
   const parsed = Number.parseFloat(raw.replace(",", "."));
   if (!Number.isFinite(parsed)) return raw.replace(".", ",");
-  const rounded = Math.round(parsed * 10) / 10;
+  const rounded = Number(parsed.toFixed(digits));
   if (Number.isInteger(rounded)) return String(rounded);
-  return rounded.toFixed(1).replace(".", ",");
+  return String(rounded).replace(".", ",");
 }
 
 function stripDevicePrefix(message: string, deviceLabel?: string): string {
@@ -111,13 +111,14 @@ export function plainMessage(alert: Alert, ctx: { deviceLabel?: string } = {}): 
   const category = alertCategory(alert);
 
   if (category === "predicted") {
+    if (alert.resolved_at && !alert.acked_by) return "Prediksi terbaru menunjukkan suhu aman.";
     const match = cleaned.match(
       /suhu\s+(-?\d+(?:[.,]\d+)?)\s*°?C\s+diprediksi\s+(-?\d+(?:[.,]\d+)?)\s*°?C\s+dalam\s+(\d+)\s+menit,\s*melewati\s+batas\s+(-?\d+(?:[.,]\d+)?)\s*°?C/i,
     );
     const predictedClock = alert.predicted_for ? clock(alert.predicted_for).slice(0, 5) : null;
     if (match) {
       const [, current, predicted, minutes, limit] = match;
-      const base = `Suhu sekarang ${formatTempValue(current)} °C, diperkirakan ${formatTempValue(predicted)} °C dalam ${minutes} menit. Batas aman ${formatTempValue(limit)} °C.`;
+      const base = `Pada pukul ${clock(alert.raised_at).slice(0, 5)}, suhu terukur ${formatTempValue(current)} °C dan diperkirakan ${formatTempValue(predicted, 2)} °C dalam ${minutes} menit. Batas aman ${formatTempValue(limit)} °C.`;
       return predictedClock
         ? `${base} Perkiraan melewati batas sekitar ${predictedClock}.`
         : base;

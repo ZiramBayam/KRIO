@@ -11,6 +11,7 @@ import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import {
   ForecastFacts,
+  consecutiveBreachStart,
   ForecastLegend,
   freshForecasts,
   withForecasts,
@@ -569,7 +570,17 @@ function Detail() {
                   </p>
                 </div>
               </div>
-              <ForecastFacts rows={forecasts.data} min={s.temp_min_c} max={s.temp_max_c} stale={stale} />
+              <ForecastFacts
+                rows={forecasts.data}
+                min={s.temp_min_c}
+                max={s.temp_max_c}
+                currentTemp={d?.temp_c ?? null}
+                breachedSince={consecutiveBreachStart(
+                  measured, s.temp_min_c, s.temp_max_c, d?.reading_at ?? null,
+                  timeRange.bucket, staleThresholdMs(d?.link_type),
+                )}
+                stale={stale}
+              />
             </section>
           )}
 

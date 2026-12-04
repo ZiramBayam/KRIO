@@ -395,7 +395,7 @@ def report(shipment_id: UUID, user: Authenticated, force: bool = False):
             """, (shipment["device_id"], shipment["product_id"], tenant, tenant))
         shipment.update(cur.fetchone())
         cur.execute(f"""
-            SELECT ts, temp_c, seq, sample_count, buffered, simulated
+            SELECT ts, temp_c, seq, sample_count, buffered, simulated, time_scale
             FROM readings WHERE {READING_SCOPE} ORDER BY ts
             """, reading_params)
         readings = cur.fetchall()
@@ -412,13 +412,16 @@ def report(shipment_id: UUID, user: Authenticated, force: bool = False):
         photos = cur.fetchall()
         params = KineticParams(shipment["ea_j_per_mol"], shipment["t_ref_k"], shipment["shelf_life_ref_h"])
         forecast_rows = []
-        if readings and (not active or now - readings[-1]["ts"] <= FRESH):
+        if readings and (not active or (now - readings[-1]["ts"]) * readings[-1]["time_scale"] <= FRESH):
             cur.execute("""
                 SELECT horizon_min, predicted_c, model_version FROM forecasts
                 WHERE device_id = %s AND issued_at = %s ORDER BY horizon_min
                 """, (shipment["device_id"], readings[-1]["ts"]))
             forecast_rows = cur.fetchall()
-        state = compute_state([(row["ts"], row["temp_c"]) for row in readings], params, forecast_rows)
+        state = compute_state(
+            [(row["ts"], row["temp_c"]) for row in readings], params, forecast_rows,
+            time_scales={row["ts"]: row["time_scale"] for row in readings if row["time_scale"] != 1},
+        )
         # Hash what was included in this report, including any rows arriving during cache evaluation.
         resolved = [alert["resolved_at"] for alert in alerts if alert["resolved_at"]]
         metrics = {

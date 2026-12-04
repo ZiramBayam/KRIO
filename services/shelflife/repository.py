@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from services.alerting.timeline import simulation_time
+
 from .kinetics import KineticParams
 from .state import ShelfLifeState, compute_state
 
@@ -28,7 +30,7 @@ WHERE s.status = 'active'
 """
 
 SQL_READINGS = """
-SELECT ts, temp_c FROM readings
+SELECT ts, temp_c, time_scale FROM readings
 WHERE device_id = %s AND shipment_id = %s
 ORDER BY ts
 """
@@ -64,15 +66,23 @@ def load_state(
     _, device_id, status, started_at, ea, t_ref, shelf_life = row
     params = KineticParams(float(ea), float(t_ref), float(shelf_life))
     cur.execute(SQL_READINGS, (device_id, shipment_id))
-    readings = [(ts, float(temp)) for ts, temp in cur.fetchall()]
+    rows = cur.fetchall()
+    readings = [(ts, float(temp)) for ts, temp, _ in rows]
+    time_scales = {ts: float(scale) for ts, _, scale in rows if scale != 1.0}
 
     forecast: list[dict] = []
     now = now or datetime.now(timezone.utc)
-    if model is not None and status == "active" and readings and now - readings[-1][0] <= FRESH:
-        first_hour = [temp for ts, temp in readings if ts <= readings[0][0] + timedelta(hours=1)]
-        recent = [item for item in readings if item[0] >= readings[-1][0] - FORECAST_HISTORY]
-        forecast = model.forecast(recent, started_at=started_at, start_temp_c=min(first_hour))
-    return True, compute_state(readings, params, forecast)
+    if model is not None and status == "active" and readings:
+        anchor, _, scale = rows[-1]
+        if (now - anchor) * scale <= FRESH:
+            same_clock = [(ts, float(temp)) for ts, temp, speed in rows if speed == scale]
+            first = same_clock[0][0]
+            first_hour = [temp for ts, temp in same_clock if ts - first <= timedelta(hours=1) / scale]
+            recent = [(simulation_time(ts, anchor, scale), temp) for ts, temp in same_clock
+                      if ts >= anchor - FORECAST_HISTORY / scale]
+            model_start = simulation_time(first, anchor, scale) if scale > 1.0 else started_at
+            forecast = model.forecast(recent, started_at=model_start, start_temp_c=min(first_hour))
+    return True, compute_state(readings, params, forecast, time_scales=time_scales)
 
 
 def refresh_active(conn, model=None, now: datetime | None = None) -> int:

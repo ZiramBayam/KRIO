@@ -198,11 +198,17 @@ class Alert(BaseModel):
     predicted_for: datetime | None
     resolved_at: datetime | None
     acked_by: UUID | None
+    simulated: bool
 
 
-ALERT_COLUMNS = (
-    "id, device_id, shipment_id, kind, severity, message, raised_at, predicted_for, resolved_at, acked_by"
-)
+ALERT_COLUMNS = """
+a.id, a.device_id, a.shipment_id, a.kind, a.severity, a.message, a.raised_at, a.predicted_for,
+a.resolved_at, a.acked_by, EXISTS (
+    SELECT 1 FROM readings r
+    WHERE r.device_id = a.device_id AND r.simulated
+      AND r.ts BETWEEN a.raised_at - interval '15 minutes' AND a.raised_at + interval '1 minute'
+) AS simulated
+"""
 
 
 @router.get("/alerts")
@@ -214,7 +220,7 @@ def alerts(user: Authenticated, status: Literal["active", "resolved", "all"] = "
     }[status]
     with transaction() as cur:
         cur.execute(
-            f"SELECT {ALERT_COLUMNS} FROM alerts WHERE tenant_id = %s"
+            f"SELECT {ALERT_COLUMNS} FROM alerts a WHERE tenant_id = %s"
             f"{condition} ORDER BY raised_at DESC, id LIMIT 200",
             (str(user.tenant_id),),
         )
@@ -226,7 +232,7 @@ def acknowledge(alert_id: UUID, user: Writer) -> Alert:
     with transaction() as cur:
         cur.execute(
             f"""
-            UPDATE alerts SET acked_by = coalesce(acked_by, %s), resolved_at = coalesce(resolved_at, now())
+            UPDATE alerts a SET acked_by = coalesce(acked_by, %s), resolved_at = coalesce(resolved_at, now())
             WHERE id = %s AND tenant_id = %s
             RETURNING {ALERT_COLUMNS}
             """,

@@ -5,6 +5,12 @@ import { clock, stamp } from "./format";
 
 export type TimePreset = "1h" | "6h" | "24h" | "7d" | "custom";
 export type ReadingBucket = "10s" | "1m" | "5m" | "1h";
+export const READING_BUCKET_MS: Record<ReadingBucket, number> = {
+  "10s": 10_000,
+  "1m": 60_000,
+  "5m": 300_000,
+  "1h": 3_600_000,
+};
 
 export const MAX_RANGE_DAYS = 7;
 export const MAX_RANGE_MS = MAX_RANGE_DAYS * 24 * 3600_000;

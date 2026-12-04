@@ -25,7 +25,7 @@ import { ShipmentQuality, useQualityChecks } from "@/components/ShipmentQuality"
 import { SignalBars } from "@/components/SignalBars";
 import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
-import { TempChart } from "@/components/TempChart";
+import { findSimulatedRanges, TempChart } from "@/components/TempChart";
 import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, apiResponse, ApiError, session, type Alert, type Device, type Forecast, type Reading, type Shipment, type ShipmentForecast, type ShipmentReadings } from "@/lib/api";
 import {
@@ -543,6 +543,7 @@ function Detail() {
                 min={s.temp_min_c}
                 max={s.temp_max_c}
                 gaps={gaps}
+                simulatedRanges={findSimulatedRanges(readings.data ?? [], timeRange.bucket)}
                 xLabel="waktu"
                 domainX={timeRange.isZoomed ? timeRange.displayRange : undefined}
                 fullDomainX={timeRange.baseRange}
@@ -636,7 +637,7 @@ function Detail() {
                       )}
                     </div>
                     <div className="tx-alert-copy">
-                      <div className="tx-name">{event.title}</div>
+                      <div className="tx-name">{event.title} {event.alert?.simulated && <span className="chip">Simulasi</span>}</div>
                       <div className="tx-sub">{event.detail}</div>
                     </div>
                     <span className="tx-time">{stamp(event.ts)}</span>

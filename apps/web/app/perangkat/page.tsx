@@ -1,15 +1,18 @@
 "use client";
 
-import { Check, Copy, ExternalLink, Pencil, Plus, Trash2, Zap } from "lucide-react";
+import { Check, Copy, ExternalLink, KeyRound, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { AdminEditor } from "@/components/AdminEditor";
 import { AppShell } from "@/components/AppShell";
+import { OnboardingFormLink } from "@/components/OnboardingFormLink";
 import { SignalBars } from "@/components/SignalBars";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, session, type Device, type RegisteredDevice } from "@/lib/api";
 import { ago, deviceStatus, isStale, link } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
+
+type DeviceKey = Pick<RegisteredDevice, "device_id" | "device_key">;
 
 export default function PerangkatPage() {
   const { data, error, refresh } = usePoll(() => api<Device[]>("/devices"), 10000);
@@ -18,41 +21,95 @@ export default function PerangkatPage() {
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<RegisteredDevice | null>(null);
+  const [keyTarget, setKeyTarget] = useState<Device | null>(null);
+  const [deviceKey, setDeviceKey] = useState<DeviceKey | null>(null);
   const [copied, setCopied] = useState(false);
   const keyInputRef = useRef<HTMLInputElement>(null);
-  const canEdit = session()?.user.role !== "viewer";
+  const panelVersion = useRef(0);
+  const keyRequest = useRef<AbortController | null>(null);
+  const copyTimer = useRef<number | undefined>(undefined);
+  const role = session()?.user.role;
+  const canEdit = role === "owner" || role === "admin";
   const rows = data ?? [];
   const editing = editor && editor !== "new" ? editor : null;
 
-  function open(target: Device | "new") {
+  const clearPanel = useCallback(() => {
+    panelVersion.current += 1;
+    keyRequest.current?.abort();
+    keyRequest.current = null;
+    window.clearTimeout(copyTimer.current);
     setFailure("");
-    setCreated(null);
+    setDeviceKey(null);
     setCopied(false);
+    setBusy(false);
+  }, []);
+
+  useEffect(() => () => {
+    panelVersion.current += 1;
+    keyRequest.current?.abort();
+    window.clearTimeout(copyTimer.current);
+  }, []);
+
+  const open = useCallback((target: Device | "new") => {
+    clearPanel();
+    setKeyTarget(null);
     setLinkType(target === "new" ? "cellular" : target.link_type);
     setEditor(target);
+  }, [clearPanel]);
+  const openNew = useCallback(() => open("new"), [open]);
+
+  function closePanel() {
+    clearPanel();
+    setEditor(null);
+    setKeyTarget(null);
+  }
+
+  async function showKey() {
+    if (!keyTarget || !canEdit || keyRequest.current) return;
+    const request = new AbortController();
+    keyRequest.current = request;
+    setBusy(true);
+    setFailure("");
+    try {
+      const key = await api<DeviceKey>(`/devices/${keyTarget.id}/key`, {
+        signal: request.signal,
+        cache: "no-store",
+      });
+      if (!request.signal.aborted) setDeviceKey(key);
+    } catch {
+      if (!request.signal.aborted) setFailure("Kunci perangkat belum dapat dimuat. Coba lagi.");
+    } finally {
+      if (keyRequest.current === request) {
+        keyRequest.current = null;
+        setBusy(false);
+      }
+    }
   }
 
   async function copyDeviceKey() {
-    if (!created) return;
+    if (!deviceKey) return;
+    const version = panelVersion.current;
+    function markCopied() {
+      if (version !== panelVersion.current) return;
+      setCopied(true);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 2400);
+    }
     try {
       if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        await navigator.clipboard.writeText(created.device_key);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2400);
+        await navigator.clipboard.writeText(deviceKey.device_key);
+        markCopied();
         return;
       }
     } catch {
       /* fallback to input selection below */
     }
-    const input = keyInputRef.current;
+    const input = version === panelVersion.current ? keyInputRef.current : null;
     if (input) {
       input.focus();
       input.select();
       try {
-        document.execCommand("copy");
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 2400);
+        if (document.execCommand("copy")) markCopied();
       } catch {
         /* input remains selected so user can press Ctrl+C */
       }
@@ -70,20 +127,24 @@ export default function PerangkatPage() {
       static_lat: coordinate("static_lat"),
       static_lon: coordinate("static_lon"),
     };
+    const version = panelVersion.current;
     setBusy(true);
     setFailure("");
     try {
       if (editing) {
         await api<Device>(`/devices/${editing.id}`, { method: "PUT", body: JSON.stringify(body) });
         setMessage(`Perangkat ${body.label} diperbarui.`);
-        setEditor(null);
+        if (version === panelVersion.current) closePanel();
       } else {
         const device = await api<RegisteredDevice>("/devices", { method: "POST", body: JSON.stringify(body) });
-        setCreated(device);
+        if (version === panelVersion.current) {
+          setDeviceKey({ device_id: device.device_id, device_key: device.device_key });
+        }
         setMessage(`Perangkat ${device.label} terdaftar.`);
       }
       refresh();
     } catch (err) {
+      if (version !== panelVersion.current) return;
       setFailure(
         err instanceof Error && err.message.includes("already registered")
           ? "ID perangkat sudah dipakai perangkat lain."
@@ -92,7 +153,7 @@ export default function PerangkatPage() {
             : "Perangkat belum dapat disimpan.",
       );
     } finally {
-      setBusy(false);
+      if (version === panelVersion.current) setBusy(false);
     }
   }
 
@@ -115,6 +176,9 @@ export default function PerangkatPage() {
 
   return (
     <AppShell>
+      <Suspense fallback={null}>
+        <OnboardingFormLink canEdit={canEdit} onOpen={openNew} />
+      </Suspense>
       <div className="subpage-head">
         <div>
           <h1 className="page-title">Manajemen perangkat</h1>
@@ -123,7 +187,7 @@ export default function PerangkatPage() {
           </p>
         </div>
         {canEdit && (
-          <button type="button" className="btn-pill-primary" onClick={() => open("new")}>
+          <button type="button" className="btn-pill-primary" onClick={openNew}>
             <Plus size={15} />
             <span>Tambah perangkat</span>
           </button>
@@ -181,6 +245,15 @@ export default function PerangkatPage() {
                     </Link>
                     {canEdit && (
                       <>
+                        <button
+                          type="button"
+                          className="btn-ghost is-sm"
+                          aria-label={`Kunci ${d.label}`}
+                          onClick={() => { clearPanel(); setKeyTarget(d); }}
+                        >
+                          <KeyRound size={13} />
+                          <span>Kunci</span>
+                        </button>
                         <button type="button" className="btn-ghost is-sm" aria-label={`Edit ${d.label}`} onClick={() => open(d)}>
                           <Pencil size={13} />
                           <span>Edit</span>
@@ -209,16 +282,14 @@ export default function PerangkatPage() {
         )}
       </section>
 
-      {editor && (
-        <AdminEditor title={editing ? "Edit perangkat" : "Tambah perangkat"} onClose={() => setEditor(null)}>
-          {created ? (
+      {(editor || keyTarget) && (
+        <AdminEditor title={keyTarget ? "Kunci perangkat" : editing ? "Edit perangkat" : "Tambah perangkat"} onClose={closePanel}>
+          {deviceKey ? (
             <div style={{ display: "grid", gap: 14 }}>
               <div className="note-box is-info" role="status">
                 <div>
-                  <b>Perangkat {created.device_id} terdaftar</b>
-                  <span>
-                    Simpan kunci di bawah untuk perangkat Anda. Kunci ini hanya ditampilkan sekali agar tetap aman.
-                  </span>
+                  <b>{keyTarget ? `Kunci untuk ${keyTarget.label}` : `Perangkat ${deviceKey.device_id} terdaftar`}</b>
+                  <span>Simpan kunci ini dengan aman untuk konfigurasi perangkat Anda.</span>
                 </div>
               </div>
               <div className="field-group" style={{ marginBottom: 0 }}>
@@ -229,7 +300,7 @@ export default function PerangkatPage() {
                     ref={keyInputRef}
                     readOnly
                     className="field-input num"
-                    value={created.device_key}
+                    value={deviceKey.device_key}
                     onFocus={(e) => e.currentTarget.select()}
                   />
                   <button type="button" className="btn-ghost" onClick={copyDeviceKey}>
@@ -243,7 +314,7 @@ export default function PerangkatPage() {
                     : "Klik Salin kunci atau pilih teks untuk menyalin."}
                 </span>
               </div>
-              <div className="note-box">
+              {!keyTarget && <div className="note-box">
                 <div>
                   <b>Belum punya perangkat fisik? Coba lewat Simulasi</b>
                   <span>
@@ -254,11 +325,22 @@ export default function PerangkatPage() {
                     </Link>
                   </span>
                 </div>
-              </div>
-              <button type="button" className="btn-pill-primary" onClick={() => setEditor(null)}>
+              </div>}
+              <button type="button" className="btn-pill-primary" onClick={closePanel}>
                 Selesai
               </button>
             </div>
+          ) : keyTarget ? (
+            <>
+              <p>Kunci ini memberi akses mengirim data atas nama boks ini. Simpan dengan aman.</p>
+              {failure && <div className="note-box is-error" role="alert">{failure}</div>}
+              <div className="subpage-actions" style={{ marginTop: 16 }}>
+                <button type="button" className="btn-ghost" onClick={closePanel}>Batal</button>
+                <button type="button" className="btn-pill-primary" onClick={showKey} disabled={busy}>
+                  {busy ? "Memuat..." : "Tampilkan kunci"}
+                </button>
+              </div>
+            </>
           ) : (
             <form onSubmit={submit} style={{ display: "grid", gap: 8 }}>
               <label className="field-group">

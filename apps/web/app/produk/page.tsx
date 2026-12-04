@@ -1,10 +1,11 @@
 "use client";
 
 import { ChevronDown, Package, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { Suspense, useCallback, useMemo, useState, type FormEvent } from "react";
 import { AdminEditor } from "@/components/AdminEditor";
 import { AiInfo } from "@/components/AiInfo";
 import { AppShell } from "@/components/AppShell";
+import { OnboardingFormLink } from "@/components/OnboardingFormLink";
 import { api, session, type Product } from "@/lib/api";
 import { numId } from "@/lib/format";
 import {
@@ -70,17 +71,18 @@ export default function ProdukPage() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const canEdit = session()?.user.role !== "viewer";
+  const role = session()?.user.role;
+  const canEdit = role === "owner" || role === "admin";
   const rows = data ?? [];
   const editing = editor && editor !== "new" ? editor : null;
 
-  function openNew() {
+  const openNew = useCallback(() => {
     if (!canEdit) return;
     setFailure("");
     setForm(initialForm(null));
     setAdvancedOpen(false);
     setEditor("new");
-  }
+  }, [canEdit]);
 
   function openEdit(product: Product) {
     if (!canEdit) return;
@@ -186,6 +188,9 @@ export default function ProdukPage() {
 
   return (
     <AppShell>
+      <Suspense fallback={null}>
+        <OnboardingFormLink canEdit={canEdit} onOpen={openNew} />
+      </Suspense>
       <div className="subpage-head">
         <div>
           <h1 className="page-title">Manajemen produk</h1>

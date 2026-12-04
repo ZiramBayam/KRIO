@@ -127,7 +127,7 @@ export function OnboardingChecklist({
             {step1Done ? (
               <span className="chip">Selesai</span>
             ) : (
-              <Link href="/produk/" className="btn-pill-primary is-sm">
+              <Link href="/produk/?tambah=1" className="btn-pill-primary is-sm">
                 <span>Tambah produk</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </Link>
@@ -157,7 +157,7 @@ export function OnboardingChecklist({
                 Tambah produk dulu
               </button>
             ) : (
-              <Link href="/perangkat/" className="btn-pill-primary is-sm">
+              <Link href="/perangkat/?tambah=1" className="btn-pill-primary is-sm">
                 <span>Daftarkan boks</span>
                 <ArrowRight size={14} aria-hidden="true" />
               </Link>

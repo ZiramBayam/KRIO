@@ -9,7 +9,7 @@ Data kalibrasi: NAB `machine_temperature_system_failure.csv` (22683 baris, 4 win
 
 | Parameter | Nilai | Sumber |
 |---|---|---|
-| σ validasi | 0.1243 °C | residual validasi Dataset A, kondisi stabil (17257 baris) |
+| σ validasi | 0.1242 °C | residual validasi Dataset A, kondisi stabil (17257 baris) |
 | σ dipakai | 0.3 °C | max(σ validasi, derau sensor 0.3 °C) |
 | Pengali σ | 3.5 | grid NAB |
 | Pintu dibuka: durasi < | 15 menit | grid NAB |
@@ -28,6 +28,22 @@ Aturan pemilihan: window terdeteksi terbanyak, lalu alarm kritis di luar window 
 | `baseline-persistence`, nilai PRD | 1.215 | 3.0 | 15 | 20 | 0.5 | 4/4 | 26 | 21 | 1.87 | 48 |
 | `lgbm-forecast-v1`, terpilih | 1.341 | 3.5 | 15 | 20 | 0.5 | 4/4 | 27 | 21 | 1.87 | 36 |
 | `baseline-persistence`, terpilih | 1.215 | 3.5 | 15 | 20 | 0.5 | 4/4 | 24 | 19 | 1.69 | 35 |
+
+## Validasi leave-one-window-out
+
+Empat blok waktu dipisahkan di tengah jarak antara window berlabel. Setiap giliran memilih parameter dan σ dari tiga blok lalu menilai satu blok tersisa dengan latar normalnya. Alarm dihitung tepat pada waktu terbitnya. Precision adalah alarm kritis di dalam window dibagi seluruh alarm kritis, dengan nilai 0 bila tidak ada alarm. Recall adalah proporsi window uji dengan minimal satu alarm di dalam label. Rata-rata diberikan per fold.
+
+| Window uji (UTC) | σ latih | Pengali | Pintu < | Gagal ≥ | k/σ | Alarm kritis | Di dalam label | Precision | Recall |
+|---|---|---|---|---|---|---|---|---|---|
+| 2013-12-10 06:25:00 – 2013-12-12 05:35:00 | 1.350 | 3.5 | 15.0 | 20.0 | 0.5 | 4 | 1 | 0.250 | 1.000 |
+| 2013-12-15 17:50:00 – 2013-12-17 17:00:00 | 1.362 | 3.5 | 15.0 | 20.0 | 0.5 | 8 | 2 | 0.250 | 1.000 |
+| 2014-01-27 14:20:00 – 2014-01-29 13:30:00 | 1.359 | 5.0 | 15.0 | 25.0 | 0.5 | 3 | 0 | 0.000 | 0.000 |
+| 2014-02-07 14:55:00 – 2014-02-09 14:05:00 | 1.331 | 3.5 | 15.0 | 20.0 | 0.5 | 5 | 1 | 0.200 | 1.000 |
+| **Rata-rata** |  |  |  |  |  |  |  | **0.175** | **0.750** |
+
+**Precision 0.175 di bawah target 0,8. Recall 0.750.** Hanya ada empat window pada satu seri NAB. Hasil ini belum mengukur kinerja pada boks ikan di lapangan.
+
+Konfigurasi produksi tetap 3.5σ, pintu <15 menit, gagal ≥20 menit, k=0.15 °C.
 
 ## Grid model prediksi
 
@@ -114,10 +130,10 @@ Dampak bila batas itu dikenakan pada baris rantai dingin Dataset A (MAE, °C):
 
 | Horizon | Split | Tanpa batas | Dengan batas | Persistence |
 |---|---|---|---|---|
-| 30 menit | validation | 0.0570 | 0.0572 | 0.0585 |
-| 30 menit | test | 0.0788 | 0.0801 | 0.0928 |
-| 60 menit | validation | 0.0806 | 0.0828 | 0.0881 |
-| 60 menit | test | 0.1236 | 0.1284 | 0.1467 |
+| 30 menit | validation | 0.0572 | 0.0573 | 0.0585 |
+| 30 menit | test | 0.0789 | 0.0802 | 0.0928 |
+| 60 menit | validation | 0.0802 | 0.0824 | 0.0881 |
+| 60 menit | test | 0.1233 | 0.1280 | 0.1467 |
 
 Pada rantai dingin, selisih model dengan persistence jauh lebih kecil daripada angka keseluruhan #108, yang banyak ditopang fase prapendinginan.
 
@@ -129,6 +145,6 @@ Detektor residual hanya menilai bacaan setelah boks pernah mencapai batas suhu a
 - σ Dataset A untuk seluruh baris validasi (termasuk prapendinginan dan excursion) adalah 0.680 °C; tidak dipakai karena membuat ambang tumpul.
 - Model prediksi dilatih pada rantai dingin 0-35 °C, sedangkan suhu mesin NAB berada di luar ragam itu. NAB hanya dipakai memilih parameter tanpa satuan, dengan σ NAB sendiri.
 - Pada NAB, residual model menghasilkan alarm di luar window lebih banyak daripada residual persistence (lihat tabel perbandingan). Residual model tetap dipakai sesuai PRD §12.3.
-- Parameter dipilih dan dinilai pada seri yang sama dengan hanya 4 window, tanpa data uji terpisah. Window berdurasi panjang, sehingga recall mudah tercapai.
+- Perbandingan eksplorasi dan grid di atas masih memakai seri penuh. Nilai validasi memakai empat blok uji bergiliran. Window yang panjang dapat mempermudah pencapaian recall.
 - `ambient_temperature_system_failure.csv` tidak dipakai: interval 60 menit lebih panjang daripada durasi yang dikalibrasi.
 - Batas bawah σ dari derau sensor adalah tambahan di luar rumus PRD §12.3, disetujui karena σ validasi lebih kecil daripada derau sensor sehingga detektor sering salah memicu. Naikkan `sensor_noise_c` dan `sigma_c` bila sensor lapangan lebih berderau.

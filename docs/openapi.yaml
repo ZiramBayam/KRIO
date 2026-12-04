@@ -94,7 +94,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Email already registered
-          content:
+          content: &id001
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
@@ -171,10 +171,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Viewer cannot access team list
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -208,10 +205,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Email already registered
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -257,16 +251,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: User not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
         '409':
           description: Owner role cannot be changed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
     delete:
       summary: Delete User
       operationId: delete_user_api_users__user_id__delete
@@ -298,16 +286,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: User not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
         '409':
           description: Owner or user with audit history cannot be deleted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
   /api/users/{user_id}/password:
     post:
       summary: Reset User Password
@@ -346,16 +328,10 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: User not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
         '409':
           description: Owner password cannot be reset here
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
   /api/devices:
     get:
       summary: Devices
@@ -415,10 +391,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device ID already registered
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -497,6 +470,42 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device ID already registered
+          content: *id001
+    patch:
+      summary: Patch Device
+      operationId: patch_device_api_devices__device_id__patch
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DevicePatch'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
           content:
             application/json:
               schema:
@@ -534,10 +543,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Device has readings or shipments
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
   /api/devices/{device_id}/track:
     get:
       summary: Device Track
@@ -793,11 +799,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
-          description: Device already has an active shipment
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          description: Shipment overlaps another shipment on this device
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -835,6 +838,132 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      summary: Finish Shipment
+      operationId: finish_shipment_api_shipments__shipment_id__patch
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipmentFinish'
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shipment'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Shipment is not active
+          content: *id001
+  /api/shipments/{shipment_id}/readings:
+    get:
+      summary: Shipment Readings
+      description: Read up to 31 days of aggregated temperatures within the shipment
+        window.
+      operationId: shipment_readings_api_shipments__shipment_id__readings_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      - name: from
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: From
+      - name: to
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: To
+      - name: bucket
+        in: query
+        required: false
+        schema:
+          enum:
+          - 10s
+          - 1m
+          - 5m
+          - 1h
+          type: string
+          default: 5m
+          title: Bucket
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 32
+          - type: 'null'
+          title: Cursor
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 5000
+          minimum: 1
+          default: 2000
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentReadingsPage'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/shipments/{shipment_id}/shelf-life:
     get:
       summary: Shelf Life
@@ -857,6 +986,42 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ShelfLife'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/shipments/{shipment_id}/forecast:
+    get:
+      summary: Shipment Forecast
+      description: The latest 30- and 60-minute forecast issued for the shipment's
+        device.
+      operationId: shipment_forecast_api_shipments__shipment_id__forecast_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: shipment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Shipment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShipmentForecast'
         default:
           description: Error
           content:
@@ -926,6 +1091,99 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/geocode/search:
+    get:
+      summary: Search
+      operationId: search_api_geocode_search_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: q
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 3
+          maxLength: 120
+          title: Q
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Place'
+                title: Response Search Api Geocode Search Get
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Geocoding is busy, try again
+          content: *id001
+        '502':
+          description: Geocoding service unavailable
+          content: *id001
+  /api/geocode/reverse:
+    get:
+      summary: Reverse
+      operationId: reverse_api_geocode_reverse_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 90
+          minimum: -90
+          title: Lat
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          maximum: 180
+          minimum: -180
+          title: Lon
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Place'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: Geocoding is busy, try again
+          content: *id001
+        '502':
+          description: Geocoding service unavailable
+          content: *id001
   /api/products:
     get:
       summary: Products
@@ -1090,14 +1348,57 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Product is used by a shipment
+          content: *id001
+  /api/devices/{device_id}/key:
+    get:
+      summary: Reveal Device Key
+      operationId: reveal_device_key_api_devices__device_id__key_get
+      security:
+      - HTTPBearer: []
+      - APIKeyCookie: []
+      parameters:
+      - name: device_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+          title: Device Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceKey'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: private, no-store
+        default:
+          description: Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Only an owner or admin may view the device key
+          content: *id001
+        '404':
+          description: Device not found
+          content: *id001
   /api/shipments/{shipment_id}/complete:
     patch:
       summary: Complete Shipment
       operationId: complete_shipment_api_shipments__shipment_id__complete_patch
+      deprecated: true
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -1130,14 +1431,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Shipment is not active
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
   /api/shipments/{shipment_id}/abort:
     patch:
       summary: Abort Shipment
       operationId: abort_shipment_api_shipments__shipment_id__abort_patch
+      deprecated: true
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -1170,10 +1469,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: Shipment is not active
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
   /api/ingest:
     post:
       summary: Ingest
@@ -1211,10 +1507,7 @@ paths:
                 $ref: '#/components/schemas/IngestResult'
         '400':
           description: Invalid telemetry
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
       security:
       - APIKeyHeader: []
   /api/simulation:
@@ -1276,10 +1569,7 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: A simulation is already running
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          content: *id001
       security:
       - HTTPBearer: []
       - APIKeyCookie: []
@@ -1857,6 +2147,46 @@ components:
       - label
       - link_type
       title: DeviceForm
+    DeviceKey:
+      properties:
+        device_id:
+          type: string
+          title: Device Id
+        device_key:
+          type: string
+          title: Device Key
+      type: object
+      required:
+      - device_id
+      - device_key
+      title: DeviceKey
+    DevicePatch:
+      properties:
+        label:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+            pattern: \S
+          - type: 'null'
+          title: Label
+        static_lat:
+          anyOf:
+          - type: number
+            maximum: 90.0
+            minimum: -90.0
+          - type: 'null'
+          title: Static Lat
+        static_lon:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: -180.0
+          - type: 'null'
+          title: Static Lon
+      additionalProperties: false
+      type: object
+      title: DevicePatch
     Error:
       properties:
         code:
@@ -1898,10 +2228,36 @@ components:
       title: Event
     Forecast:
       properties:
+        horizon_min:
+          type: integer
+          enum:
+          - 30
+          - 60
+          title: Horizon Min
+        target_ts:
+          type: string
+          format: date-time
+          title: Target Ts
+        predicted_c:
+          type: number
+          title: Predicted C
+        model_version:
+          type: string
+          title: Model Version
         issued_at:
           type: string
           format: date-time
           title: Issued At
+      type: object
+      required:
+      - horizon_min
+      - target_ts
+      - predicted_c
+      - model_version
+      - issued_at
+      title: Forecast
+    ForecastPoint:
+      properties:
         horizon_min:
           type: integer
           enum:
@@ -1920,12 +2276,11 @@ components:
           title: Model Version
       type: object
       required:
-      - issued_at
       - horizon_min
       - target_ts
       - predicted_c
       - model_version
-      title: Forecast
+      title: ForecastPoint
     Health:
       properties:
         status:
@@ -1998,6 +2353,42 @@ components:
       - token
       - url
       title: PhotoLink
+    Place:
+      properties:
+        place_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Place Id
+        lat:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lat
+        lon:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Lon
+        display_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Display Name
+        name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Name
+        address:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Address
+      type: object
+      title: Place
     Product:
       properties:
         name:
@@ -2152,12 +2543,16 @@ components:
         buffered:
           type: boolean
           title: Buffered
+        simulated:
+          type: boolean
+          title: Simulated
       type: object
       required:
       - ts
       - temp_c
       - count
       - buffered
+      - simulated
       title: ReadingBucket
     Register:
       properties:
@@ -2362,6 +2757,41 @@ components:
       description: Estimasi berbasis parameter literatur yang belum dikalibrasi lokal.
     Shipment:
       properties:
+        origin_lat:
+          anyOf:
+          - type: number
+            maximum: 90.0
+            minimum: -90.0
+          - type: 'null'
+          title: Origin Lat
+        origin_lon:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: -180.0
+          - type: 'null'
+          title: Origin Lon
+        destination_lat:
+          anyOf:
+          - type: number
+            maximum: 90.0
+            minimum: -90.0
+          - type: 'null'
+          title: Destination Lat
+        destination_lon:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: -180.0
+          - type: 'null'
+          title: Destination Lon
+        route_distance_km:
+          anyOf:
+          - type: number
+            maximum: 20000.0
+            minimum: 0.0
+          - type: 'null'
+          title: Route Distance Km
         id:
           type: string
           format: uuid
@@ -2426,8 +2856,85 @@ components:
       - temp_min_c
       - temp_max_c
       title: Shipment
+    ShipmentFinish:
+      properties:
+        status:
+          type: string
+          enum:
+          - completed
+          - aborted
+          title: Status
+        ended_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Ended At
+          description: Defaults to now. Cannot precede the start or exceed now by
+            more than 1 minute.
+      type: object
+      required:
+      - status
+      title: ShipmentFinish
+    ShipmentForecast:
+      properties:
+        issued_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Issued At
+        items:
+          items:
+            $ref: '#/components/schemas/ForecastPoint'
+          type: array
+          title: Items
+        stale:
+          type: boolean
+          title: Stale
+      type: object
+      required:
+      - issued_at
+      - items
+      - stale
+      title: ShipmentForecast
     ShipmentForm:
       properties:
+        origin_lat:
+          anyOf:
+          - type: number
+            maximum: 90.0
+            minimum: -90.0
+          - type: 'null'
+          title: Origin Lat
+        origin_lon:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: -180.0
+          - type: 'null'
+          title: Origin Lon
+        destination_lat:
+          anyOf:
+          - type: number
+            maximum: 90.0
+            minimum: -90.0
+          - type: 'null'
+          title: Destination Lat
+        destination_lon:
+          anyOf:
+          - type: number
+            maximum: 180.0
+            minimum: -180.0
+          - type: 'null'
+          title: Destination Lon
+        route_distance_km:
+          anyOf:
+          - type: number
+            maximum: 20000.0
+            minimum: 0.0
+          - type: 'null'
+          title: Route Distance Km
         device_id:
           type: string
           format: uuid
@@ -2452,6 +2959,14 @@ components:
             maxLength: 120
           - type: 'null'
           title: Handler Name
+        started_at:
+          anyOf:
+          - type: string
+            format: date-time
+          - type: 'null'
+          title: Started At
+          description: Defaults to now. At most 30 days in the past or 1 minute in
+            the future.
       type: object
       required:
       - device_id
@@ -2459,6 +2974,23 @@ components:
       - origin
       - destination
       title: ShipmentForm
+    ShipmentReadingsPage:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/ReadingBucket'
+          type: array
+          title: Items
+        next_cursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Next Cursor
+      type: object
+      required:
+      - items
+      - next_cursor
+      title: ShipmentReadingsPage
     Simulation:
       properties:
         id:

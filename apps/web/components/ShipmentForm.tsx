@@ -8,7 +8,8 @@ import { RouteLine } from "@/components/RouteLine";
 import { RouteLocationPicker } from "@/components/RouteLocationPicker";
 import { api, ApiError, type Device, type Product, type Shipment } from "@/lib/api";
 import { isActiveShipment } from "@/lib/format";
-import { haversineKm, saveShipmentRoute, type GeoPoint } from "@/lib/geocode";
+import { haversineKm, type GeoPoint } from "@/lib/geocode";
+import { toDateTimeLocalValue } from "@/lib/useTimeRange";
 
 export interface ShipmentFormProps {
   devices: Device[];
@@ -37,6 +38,8 @@ export function ShipmentForm({
   const [originPoint, setOriginPoint] = useState<GeoPoint | null>(null);
   const [destinationPoint, setDestinationPoint] = useState<GeoPoint | null>(null);
   const [handlerName, setHandlerName] = useState("");
+  const [startedAt, setStartedAt] = useState("");
+  const [defaultStartedAt] = useState(() => toDateTimeLocalValue(Date.now()));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -114,6 +117,20 @@ export function ShipmentForm({
       return;
     }
 
+    const start = startedAt ? new Date(startedAt) : null;
+    if (start && start.getTime() > Date.now()) {
+      setError("Waktu mulai tidak boleh melewati waktu sekarang.");
+      return;
+    }
+    if (start && start.getTime() < Date.now() - 30 * 24 * 60 * 60 * 1000) {
+      setError("Waktu mulai maksimal 30 hari yang lalu.");
+      return;
+    }
+    if (routeDistanceKm != null && routeDistanceKm > 20000) {
+      setError("Jarak rute tidak boleh lebih dari 20.000 km. Periksa kembali kedua titik.");
+      return;
+    }
+
     setBusy(true);
     setError("");
     try {
@@ -125,27 +142,28 @@ export function ShipmentForm({
           origin: cleanOrigin,
           destination: cleanDestination,
           handler_name: cleanHandler || null,
+          started_at: start?.toISOString(),
+          origin_lat: originPoint?.lat,
+          origin_lon: originPoint?.lon,
+          destination_lat: destinationPoint?.lat,
+          destination_lon: destinationPoint?.lon,
+          route_distance_km: routeDistanceKm,
         }),
       });
-      if (originPoint || destinationPoint) {
-        saveShipmentRoute(created.id, {
-          origin: originPoint ? { ...originPoint, label: cleanOrigin } : undefined,
-          destination: destinationPoint ? { ...destinationPoint, label: cleanDestination } : undefined,
-          distanceKm: routeDistanceKm,
-        });
-      }
       onCreated(created);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.status === 409) {
+        if (err.status === 409 && err.message === "Shipment overlaps another shipment on this device") {
+          setError("Waktu ini bertabrakan dengan pengiriman lain pada boks yang sama.");
+        } else if (err.status === 409) {
           setError("Perangkat ini masih punya pengiriman aktif. Selesaikan dulu pengiriman sebelumnya.");
         } else if (err.status === 404) {
           setError("Perangkat atau produk tidak ditemukan. Muat ulang halaman.");
         } else {
-          setError(err.message || "Pengiriman belum dapat dimulai.");
+          setError("Pengiriman belum dapat dimulai. Periksa kembali isian dan coba lagi.");
         }
       } else {
-        setError(err instanceof Error ? err.message : "Pengiriman belum dapat dimulai.");
+        setError("Pengiriman belum dapat dimulai. Coba lagi.");
       }
     } finally {
       setBusy(false);
@@ -250,6 +268,21 @@ export function ShipmentForm({
             </select>
           )}
         </div>
+      </div>
+
+      <div className="field-group" style={{ marginBottom: 0 }}>
+        <label htmlFor="shipment-form-start">Waktu mulai</label>
+        <input
+          id="shipment-form-start"
+          type="datetime-local"
+          className="field-input"
+          value={startedAt || defaultStartedAt}
+          aria-describedby="shipment-form-start-hint"
+          onChange={(e) => setStartedAt(e.target.value)}
+        />
+        <span id="shipment-form-start-hint" className="field-hint">
+          Isi hanya bila pengiriman sudah berangkat sebelumnya.
+        </span>
       </div>
 
       <RouteLocationPicker

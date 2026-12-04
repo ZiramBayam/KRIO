@@ -87,12 +87,47 @@ def refresh_forecasts(conn, model, now: datetime | None = None) -> int:
     return written
 
 
-class Forecast(BaseModel):
-    issued_at: datetime
+class ForecastPoint(BaseModel):
     horizon_min: Literal[30, 60]
     target_ts: datetime
     predicted_c: float
     model_version: str
+
+
+class Forecast(ForecastPoint):
+    issued_at: datetime
+
+
+class ShipmentForecast(BaseModel):
+    issued_at: datetime | None
+    items: list[ForecastPoint]
+    stale: bool
+
+
+@router.get("/shipments/{shipment_id}/forecast")
+def shipment_forecast(shipment_id: UUID, user: Authenticated) -> ShipmentForecast:
+    """The latest 30- and 60-minute forecast issued for the shipment's device."""
+    with transaction() as cur:
+        cur.execute(
+            "SELECT device_id FROM shipments WHERE id = %s AND tenant_id = %s",
+            (str(shipment_id), str(user.tenant_id)),
+        )
+        shipment = cur.fetchone()
+        if not shipment:
+            raise HTTPException(404, "Shipment not found")
+        device_id = shipment["device_id"]
+        cur.execute(
+            """
+            SELECT issued_at, horizon_min, target_ts, predicted_c, model_version FROM forecasts
+            WHERE device_id = %s AND issued_at = (SELECT max(issued_at) FROM forecasts WHERE device_id = %s)
+            ORDER BY horizon_min
+            """,
+            (device_id, device_id),
+        )
+        rows = cur.fetchall()
+    issued_at = rows[0]["issued_at"] if rows else None
+    stale = issued_at is None or datetime.now(timezone.utc) - issued_at > FRESH
+    return ShipmentForecast(issued_at=issued_at, items=[] if stale else rows, stale=stale)
 
 
 @router.get("/forecasts")

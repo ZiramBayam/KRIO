@@ -18,7 +18,7 @@ from services.alerting.scanner import forecast_model, scan
 from services.shelflife.repository import refresh_active
 
 from . import (
-    alert_email, auth, dashboard, errors, forecasts, manage, packet_loss, quality, reports,
+    alert_email, auth, dashboard, errors, forecasts, geocode, manage, packet_loss, quality, reports,
     shelflife, simulation, telemetry, users,
 )
 from .db import transaction
@@ -181,6 +181,7 @@ app.include_router(users.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(shelflife.router, prefix="/api")
 app.include_router(forecasts.router, prefix="/api")
+app.include_router(geocode.router, prefix="/api")
 app.include_router(manage.router, prefix="/api")
 app.include_router(telemetry.router, prefix="/api")
 app.include_router(simulation.router, prefix="/api")

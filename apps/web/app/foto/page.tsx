@@ -97,7 +97,7 @@ export default function PhotoUploadPage() {
             </span>
             <div>
               <b>Tautan tidak dapat dipakai</b>
-              <p>Tautan tidak dapat dipakai. Minta tautan baru kepada pengelola pengiriman.</p>
+              <p>Minta tautan baru kepada pengelola pengiriman.</p>
             </div>
           </div>
         )}

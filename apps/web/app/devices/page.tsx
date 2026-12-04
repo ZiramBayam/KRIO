@@ -132,7 +132,7 @@ function Detail() {
             <ArrowLeft size={15} />
             <span>Kembali ke daftar perangkat</span>
           </Link>
-          <h1 className="page-title">{d ? d.label : notFound ? "Data tidak ditemukan" : "Detail perangkat"}</h1>
+          <h1 className="page-title">{d?.label ?? "Detail perangkat"}</h1>
           {d && (
             <p className="page-subtitle">
               Kode {d.device_id} lewat jaringan {link(d.link_type)}, data terakhir {ago(d.reading_at ?? d.last_seen_at)}.

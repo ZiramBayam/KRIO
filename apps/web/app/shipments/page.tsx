@@ -157,8 +157,7 @@ export default function ShipmentsPage() {
                       <div style={{ minWidth: 0 }}>
                         <div className="shipment-card-title">{s.product_name}</div>
                         <div className="muted shipment-card-meta">
-                          <span>{s.device_label}</span>
-                          {s.handler_name && <span>, sopir {s.handler_name}</span>}
+                          {`${s.device_label}${s.handler_name ? `, sopir ${s.handler_name}` : ""}`}
                         </div>
                       </div>
                     </div>

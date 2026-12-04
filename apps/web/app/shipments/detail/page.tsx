@@ -306,7 +306,7 @@ function Detail() {
             <ArrowLeft size={15} />
             <span>Kembali ke semua pengiriman</span>
           </Link>
-          <h1 className="page-title">{s ? s.product_name : notFound ? "Data tidak ditemukan" : "Detail pengiriman"}</h1>
+          <h1 className="page-title">{s?.product_name ?? "Detail pengiriman"}</h1>
           {s && (
             <div className="subpage-route-wrap">
               <p className="muted" style={{ fontSize: 13.5 }}>
@@ -378,29 +378,6 @@ function Detail() {
       {s && (
         <>
           {active && d && stale && <StaleBanner device={d} />}
-
-          {canEdit && isActiveShipment(s) && (
-            <section className="surface-card is-stack">
-              <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap" }}>
-                <div style={{ minWidth: 0 }}>
-                  <h2 className="card-title">Tindakan pengiriman</h2>
-                  <p className="muted" style={{ fontSize: 13, marginTop: 3 }}>
-                    Selesaikan saat barang sudah diterima, atau batalkan bila pengiriman tidak jadi berangkat.
-                  </p>
-                </div>
-                <div className="subpage-actions">
-                  <button type="button" className="btn-pill-primary is-sm" disabled={busy} onClick={() => openFinish("completed")}>
-                    <CheckCircle2 size={14} />
-                    <span>Selesaikan</span>
-                  </button>
-                  <button type="button" className="btn-ghost is-sm" disabled={busy} onClick={() => openFinish("aborted")}>
-                    <XCircle size={14} />
-                    <span>Batalkan</span>
-                  </button>
-                </div>
-              </div>
-            </section>
-          )}
 
           {finishStatus && (
             <AdminEditor
@@ -493,6 +470,29 @@ function Detail() {
               detail={plainMessage(critical[0], { deviceLabel: s.device_label })}
               stat={{ label: "Belum selesai", value: String(critical.length) }}
             />
+          )}
+
+          {canEdit && isActiveShipment(s) && (
+            <section className="surface-card is-stack">
+              <div className="card-header" style={{ marginBottom: 0, flexWrap: "wrap" }}>
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="card-title">Tindakan pengiriman</h2>
+                  <p className="muted" style={{ fontSize: 13, marginTop: 3 }}>
+                    Selesaikan saat barang sudah diterima, atau batalkan bila pengiriman tidak jadi berangkat.
+                  </p>
+                </div>
+                <div className="subpage-actions">
+                  <button type="button" className="btn-pill-primary is-sm" disabled={busy} onClick={() => openFinish("completed")}>
+                    <CheckCircle2 size={14} />
+                    <span>Selesaikan</span>
+                  </button>
+                  <button type="button" className="btn-ghost is-sm" disabled={busy} onClick={() => openFinish("aborted")}>
+                    <XCircle size={14} />
+                    <span>Batalkan</span>
+                  </button>
+                </div>
+              </div>
+            </section>
           )}
 
           {(route?.origin || route?.destination) && (

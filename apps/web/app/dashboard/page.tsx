@@ -229,7 +229,7 @@ export default function DashboardPage() {
   const chartTargetStale = chartTargetDevice ? isStale(chartTargetDevice, now) : false;
   const chartBars = useMemo(() => {
     const rows = (chartReadings.data ?? []).filter((r) => r.temp_c != null);
-    const bars: { label: string; val: number; note: string }[] = [];
+    const bars: { label: string; val: number; note: string; stale?: boolean }[] = [];
 
     if (chartPeriod === "forecast") {
       const recent = rows.slice(-3);
@@ -238,13 +238,15 @@ export default function DashboardPage() {
           label: clockShort(r.ts),
           val: r.temp_c,
           note: `Pembacaan terukur pukul ${clockShort(r.ts)}`,
+          stale: chartTargetStale,
         });
       }
       if (bars.length === 0 && chartTargetDevice?.temp_c != null) {
         bars.push({
-          label: chartTargetStale ? "Lama" : "Kini",
+          label: chartTargetStale ? "Terakhir" : "Kini",
           val: chartTargetDevice.temp_c,
           note: chartTargetStale ? "Data terakhir sebelum perangkat offline" : "Pembacaan terakhir perangkat",
+          stale: chartTargetStale,
         });
       }
       if (!chartTargetStale) {
@@ -283,28 +285,30 @@ export default function DashboardPage() {
           label: clockShort(ts),
           val: avg,
           note: `${chartTargetDevice?.label ?? "Armada"} pada pukul ${clockShort(ts)}, batas aman ${numId(chartThreshold, 1)} \u00b0C`,
+          stale: chartTargetStale,
         });
       }
       return bars;
     }
 
-    const onlineDevices = devices.filter((d) => !isStale(d, now));
-    const fallbackDevices = onlineDevices.length > 0 ? onlineDevices : devices;
-    return fallbackDevices.slice(0, 5).map((d) => ({
-      label: d.device_id.slice(-7),
-      val: d.temp_c ?? 0,
-      note: isStale(d, now)
-        ? `Data terakhir ${d.label} (offline)`
-        : `Suhu terkini ${d.label}, batas aman ${numId(d.temp_max_c ?? 4, 1)} \u00b0C`,
-    }));
+    for (const d of devices) {
+      if (d.temp_c == null) continue;
+      const stale = isStale(d, now);
+      bars.push({
+        label: d.device_id.slice(-7),
+        val: d.temp_c,
+        note: stale
+          ? `Pembacaan terakhir ${d.label} sebelum offline`
+          : `Suhu terkini ${d.label}, batas aman ${numId(d.temp_max_c ?? 4, 1)} \u00b0C`,
+        stale,
+      });
+    }
+    return bars.sort((a, b) => Number(a.stale) - Number(b.stale)).slice(0, 5);
   }, [chartReadings.data, chartForecasts.data, chartPeriod, chartTargetDevice, chartTargetStale, chartThreshold, devices, now]);
 
   const safeActiveBarIdx = Math.min(activeBarIdx, Math.max(0, chartBars.length - 1));
   const selectedBar = chartBars[safeActiveBarIdx] ?? null;
-  const maxBarScale = useMemo(() => {
-    const m = Math.max(...chartBars.map((b) => b.val), chartThreshold + 1.5, 5);
-    return Math.max(4, m);
-  }, [chartBars, chartThreshold]);
+  const maxBarScale = chartBars.reduce((scale, bar) => Math.max(scale, bar.val), Math.max(chartThreshold + 1.5, 5));
 
   // Subtle readout pop on active bar change
   useEffect(() => {
@@ -571,9 +575,12 @@ export default function DashboardPage() {
               >
                 <div className="mini-kpi-head">
                   <span className="mini-kpi-label">Perlu perhatian</span>
-                  <span className={`trend-pill ${stats.critical > 0 || activeAlerts.length > 0 ? "is-critical" : "is-safe"}`}>
-                    {stats.maxTemp != null ? `Tertinggi ${temp(stats.maxTemp)}` : "Semua normal"}
-                  </span>
+                  {attentionMetric === 0 && <span className="trend-pill is-safe">Semua normal</span>}
+                  {attentionMetric > 0 && stats.maxTemp != null && (
+                    <span className={`trend-pill${stats.critical > 0 || activeAlerts.length > 0 ? " is-critical" : ""}`}>
+                      Tertinggi {temp(stats.maxTemp)}
+                    </span>
+                  )}
                 </div>
                 <div className="mini-kpi-val">
                   {Math.round(animAttention ?? attentionMetric)}
@@ -587,6 +594,9 @@ export default function DashboardPage() {
                     <ChevronRight size={15} />
                   </span>
                 </div>
+                {attentionMetric === 0 && stats.maxTemp != null && (
+                  <span className="mini-kpi-sub">Suhu tertinggi saat ini {temp(stats.maxTemp)}</span>
+                )}
               </Link>
             </div>
           </div>
@@ -664,7 +674,7 @@ export default function DashboardPage() {
                 </div>
                 {chartBars.length === 0 ? (
                   <div className="muted" style={{ textAlign: "center", padding: "36px 0", fontSize: 13 }}>
-                    Menunggu pembacaan suhu dari perangkat.
+                    Belum ada pembacaan suhu dari boks mana pun
                   </div>
                 ) : (
                   <div
@@ -684,12 +694,15 @@ export default function DashboardPage() {
                             onMouseEnter={() => setActiveBarIdx(idx)}
                             onFocus={() => setActiveBarIdx(idx)}
                             onClick={() => setActiveBarIdx(idx)}
-                            aria-label={`${bar.label} suhu ${temp(bar.val)}`}
+                            aria-label={`${bar.label} suhu ${temp(bar.val)}${bar.stale ? ", data lama" : ""}`}
                           >
                             <span className="bar-ring" aria-hidden="true" />
                             <span className="bar-val">{numId(bar.val, 1)}{"\u00b0"}</span>
                           </button>
-                          <span className="bar-label">{bar.label}</span>
+                          <span className="bar-label">
+                            {bar.label}
+                            {bar.stale && <small className="bar-label-note">data lama</small>}
+                          </span>
                         </div>
                       );
                     })}

@@ -1,7 +1,7 @@
 "use client";
 
 import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -14,6 +14,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { Reading } from "@/lib/api";
+import { READING_BUCKET_MS, type ReadingBucket } from "@/lib/useTimeRange";
 import { numId, stamp } from "@/lib/format";
 
 export type ChartPoint = {
@@ -106,6 +108,23 @@ export function findBufferedBands(points: ChartPoint[]): Array<[number, number]>
   return bands;
 }
 
+export function findSimulatedRanges(readings: Reading[], bucket: ReadingBucket): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  const width = READING_BUCKET_MS[bucket];
+  for (const reading of readings) {
+    if (!reading.simulated) continue;
+    const start = Date.parse(reading.ts);
+    const end = start + width;
+    const previous = ranges.at(-1);
+    if (previous && start <= previous[1]) {
+      previous[1] = Math.max(previous[1], end);
+    } else {
+      ranges.push([start, end]);
+    }
+  }
+  return ranges;
+}
+
 export function TempChart({
   points,
   min,
@@ -116,6 +135,7 @@ export function TempChart({
   domainX,
   fullDomainX,
   gaps,
+  simulatedRanges,
   zoomable = false,
   isZoomed = false,
   loading = false,
@@ -132,6 +152,7 @@ export function TempChart({
   domainX?: [number, number];
   fullDomainX?: [number, number];
   gaps?: Array<[number, number]>;
+  simulatedRanges?: Array<[number, number]>;
   zoomable?: boolean;
   isZoomed?: boolean;
   loading?: boolean;
@@ -139,6 +160,7 @@ export function TempChart({
   tzLabel?: string;
   formatTooltipTime?: (x: number) => string;
 }) {
+  const simulationPattern = useId();
   const [finePointer, setFinePointer] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [dragStart, setDragStart] = useState<number | null>(null);
@@ -192,6 +214,12 @@ export function TempChart({
     const xs = points.map((p) => p.x);
     return [Math.min(...xs), Math.max(...xs)];
   }, [domainX, fullDomainX, points]);
+
+  const simulatedSegments = (simulatedRanges ?? [])
+    .map(([x1, x2]) => [
+      Math.max(x1, currentDomain?.[0] ?? x1), Math.min(x2, currentDomain?.[1] ?? x2),
+    ])
+    .filter(([x1, x2]) => x2 > x1);
 
   const gapSegments = useMemo(() => {
     if (!gaps || gaps.length === 0) return [];
@@ -400,6 +428,24 @@ export function TempChart({
                 }
               />
             ))}
+            {simulatedSegments.length > 0 && (
+              <defs>
+                <pattern id={simulationPattern} width="7" height="7" patternUnits="userSpaceOnUse">
+                  <rect width="7" height="7" fill="var(--color-primary)" fillOpacity={0.1} />
+                  <path d="M-1 1 L1 -1 M0 7 L7 0 M6 8 L8 6" stroke="var(--color-primary)" strokeOpacity={0.45} />
+                </pattern>
+              </defs>
+            )}
+            {simulatedSegments.map(([x1, x2]) => (
+              <ReferenceArea
+                key={`sim-${x1}-${x2}`}
+                x1={x1}
+                x2={x2}
+                fill={`url(#${simulationPattern})`}
+                fillOpacity={1}
+                ifOverflow="hidden"
+              />
+            ))}
             {bufferedBands.map(([x1, x2]) => (
               <ReferenceArea
                 key={`sync-band-${x1}-${x2}`}
@@ -533,6 +579,16 @@ export function TempChart({
           <span className="muted temp-chart-sync-note">
             <i className="gap-band-swatch" aria-hidden="true" />
             Area abu-abu menandai jeda tanpa data.
+          </span>
+        )}
+        {simulatedSegments.length > 0 && (
+          <span className="muted temp-chart-sync-note">
+            <i
+              className="gap-band-swatch"
+              style={{ background: "repeating-linear-gradient(135deg, var(--color-primary) 0 1px, transparent 1px 4px)" }}
+              aria-hidden="true"
+            />
+            Data simulasi
           </span>
         )}
         {synchronized.length > 0 && (

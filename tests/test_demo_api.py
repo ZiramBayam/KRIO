@@ -1486,3 +1486,39 @@ def test_shelf_life_integrates_each_interval_on_its_reading_clock(client, databa
     assert simulated.accumulated_decay == pytest.approx(real.accumulated_decay * 20)
     assert simulated.remaining_pct < real.remaining_pct
     assert simulated.mkt_c == real.mkt_c
+
+
+def test_simulation_markers_follow_readings_for_alerts_and_shelf_life(client, database):
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-DEMO-MARKERS", "label": "Boks penanda", "link_type": "cellular",
+    }).json()
+    start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=30)
+    shipment = client.post("/api/shipments", headers=auth, json={
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Gudang", "destination": "Pasar", "started_at": start.isoformat(),
+    }).json()
+    shelf_url = f"/api/shipments/{shipment['id']}/shelf-life"
+    assert client.get(shelf_url, headers=other).status_code == 404
+    assert client.get(shelf_url, headers=auth).json()["has_simulated_readings"] is False
+
+    simulated_at = start + timedelta(minutes=20)
+    with database, database.cursor() as cur:
+        cur.execute("""
+            INSERT INTO readings (device_id, shipment_id, ts, seq, temp_c, simulated, time_scale)
+            VALUES (%s, %s, %s, 1, 4.5, true, 20)
+            """, (device["id"], shipment["id"], simulated_at))
+        for offset, message in ((-2, "Sebelum demo"), (-1, "Jelang demo"), (15, "Saat demo"), (16, "Sesudah demo")):
+            cur.execute("""
+                INSERT INTO alerts (tenant_id, device_id, shipment_id, kind, severity, raised_at, message, email_pending_at)
+                SELECT tenant_id, device_id, id, 'KEGAGALAN_PENDINGIN', 'warning', %s, %s, NULL
+                FROM shipments WHERE id = %s
+                """, (simulated_at + timedelta(minutes=offset), message, shipment["id"]))
+    assert client.get(shelf_url, headers=auth).json()["has_simulated_readings"] is True
+    expected = {"Sebelum demo": False, "Jelang demo": True, "Saat demo": True, "Sesudah demo": False}
+    alerts = {a["message"]: a for a in client.get("/api/alerts?status=all", headers=auth).json()
+              if a["shipment_id"] == shipment["id"] and a["message"] in expected}
+    assert {message: a["simulated"] for message, a in alerts.items()} == expected
+    ack = client.post(f"/api/alerts/{alerts['Saat demo']['id']}/ack", headers=auth)
+    assert ack.status_code == 200 and ack.json()["simulated"] is True

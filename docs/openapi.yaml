@@ -1968,6 +1968,9 @@ components:
             format: uuid
           - type: 'null'
           title: Acked By
+        simulated:
+          type: boolean
+          title: Simulated
       type: object
       required:
       - id
@@ -1980,6 +1983,7 @@ components:
       - predicted_for
       - resolved_at
       - acked_by
+      - simulated
       title: Alert
     CreateUserForm:
       properties:
@@ -2767,9 +2771,13 @@ components:
           - type: string
           - type: 'null'
           title: Projection Model Version
+        has_simulated_readings:
+          type: boolean
+          title: Has Simulated Readings
       type: object
       required:
       - shipment_id
+      - has_simulated_readings
       title: ShelfLife
       description: Estimasi berbasis parameter literatur yang belum dikalibrasi lokal.
     Shipment:

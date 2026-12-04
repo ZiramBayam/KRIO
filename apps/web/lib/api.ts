@@ -43,12 +43,12 @@ export type ShipmentForecast = {
 export type Alert = {
   id: string; device_id: string; shipment_id: string | null; kind: string;
   severity: "info" | "warning" | "critical"; message: string; raised_at: string;
-  predicted_for: string | null; resolved_at: string | null; acked_by: string | null;
+  predicted_for: string | null; resolved_at: string | null; acked_by: string | null; simulated: boolean;
 };
 export type ShelfLife = {
   shipment_id: string; updated_at: string | null; accumulated_decay: number | null;
   remaining_pct: number | null; projected_pct_60m: number | null; mkt_c: number | null;
-  projection_model_version: string | null;
+  projection_model_version: string | null; has_simulated_readings: boolean;
 };
 export type SimEvent = { sim_s: number; at: string; text: string };
 export type Mode = "normal" | "excursion" | "door-open" | "offline";

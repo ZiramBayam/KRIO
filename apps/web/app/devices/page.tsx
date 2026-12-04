@@ -22,7 +22,7 @@ import { RangePicker } from "@/components/RangePicker";
 import { SignalBars } from "@/components/SignalBars";
 import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
-import { TempChart } from "@/components/TempChart";
+import { findSimulatedRanges, TempChart } from "@/components/TempChart";
 import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, session, type Alert, type Device, type Reading } from "@/lib/api";
 import {
@@ -254,6 +254,7 @@ function Detail() {
                 min={d.temp_min_c}
                 max={d.temp_max_c}
                 gaps={gaps}
+                simulatedRanges={findSimulatedRanges(readings.data ?? [], timeRange.bucket)}
                 xLabel="waktu"
                 domainX={timeRange.isZoomed ? timeRange.displayRange : undefined}
                 fullDomainX={timeRange.baseRange}
@@ -327,7 +328,7 @@ function Detail() {
                         <AlertBadge alert={a} />
                       </div>
                       <div className="tx-alert-copy">
-                        <div className="tx-name">{alertTitle(a)}</div>
+                        <div className="tx-name">{alertTitle(a)} {a.simulated && <span className="chip">Simulasi</span>}</div>
                         <div className="tx-sub">{plainMessage(a, { deviceLabel: d.label })}</div>
                         <AlertActionMeta
                           alert={a}

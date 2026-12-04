@@ -297,6 +297,7 @@ export default function AlertsPage() {
                           {alertTitle(a)} di {group.deviceLabel}
                         </span>
                         <AlertBadge alert={a} />
+                        {a.simulated && <span className="chip">Simulasi</span>}
                         {hasHistory && (
                           <span className={`chip alert-count-chip is-${group.tone} num`}>
                             {group.all.length} kejadian
@@ -361,6 +362,7 @@ export default function AlertsPage() {
                           <span className="alert-child-seq num">#{idx + 2}</span>
                           <span className="alert-child-msg">
                             {plainMessage(child, { deviceLabel: group.deviceLabel })}
+                            {child.simulated && <span className="chip">Simulasi</span>}
                           </span>
                         </div>
 

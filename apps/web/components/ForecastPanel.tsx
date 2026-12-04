@@ -3,7 +3,7 @@
 import { Clock, Thermometer } from "lucide-react";
 import { api, type Forecast } from "@/lib/api";
 import { clock, FORECAST_FRESH_MS, temp } from "@/lib/format";
-import type { ReadingBucket } from "@/lib/useTimeRange";
+import { READING_BUCKET_MS, type ReadingBucket } from "@/lib/useTimeRange";
 import { usePoll } from "@/lib/usePoll";
 
 type Point = { x: number; temp_c: number | null; buffered?: boolean; f30?: number | null; f60?: number | null };
@@ -72,8 +72,6 @@ function latestIssuedAt(rows: Forecast[] | null | undefined): string | null {
   return newest;
 }
 
-const BUCKET_MS: Record<ReadingBucket, number> = { "10s": 10000, "1m": 60000, "5m": 300000, "1h": 3600000 };
-
 function outsideRange(temperature: number, min: number | null, max: number | null): boolean {
   return (max != null && temperature > max) || (min != null && temperature < min);
 }
@@ -87,12 +85,12 @@ export function consecutiveBreachStart(
   maxGapMs: number,
 ): number | null {
   const last = points.at(-1);
-  if (!last || !latestReading || Math.abs(Date.parse(latestReading) - last.x) > BUCKET_MS[bucket]) return null;
+  if (!last || !latestReading || Math.abs(Date.parse(latestReading) - last.x) > READING_BUCKET_MS[bucket]) return null;
   let start: number | null = null;
   for (let i = points.length - 1; i >= 0; i--) {
     const { x, temp_c } = points[i];
     if (temp_c == null || !outsideRange(temp_c, min, max)) break;
-    if (start != null && start - x > Math.max(maxGapMs, BUCKET_MS[bucket])) break;
+    if (start != null && start - x > Math.max(maxGapMs, READING_BUCKET_MS[bucket])) break;
     start = x;
   }
   return start;

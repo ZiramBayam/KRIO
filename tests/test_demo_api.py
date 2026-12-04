@@ -1056,3 +1056,174 @@ def test_team_user_management(client, database):
         cur.execute("DELETE FROM shipment_photo_links WHERE id = %s", (link_id,))
     assert client.delete(f"/api/users/{new_viewer['id']}", headers=owner_h).status_code == 204
 
+
+def test_shipment_backfill_cursor_and_finishing(client, database):
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-BACKFILL", "label": "Boks backfill", "link_type": "cellular",
+    }).json()
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    now -= timedelta(minutes=now.minute % 5)
+    for i, minutes in enumerate((20, 15, 10, 5), 1):
+        payload = build_payload(DeviceConfig(device["device_id"]), now - timedelta(minutes=minutes), i, 2.0)
+        assert client.post("/api/ingest", json=payload, headers=device_headers(device["device_id"])).status_code == 201
+    form = {
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Asal", "destination": "Tujuan", "started_at": (now - timedelta(minutes=15)).isoformat(),
+        "origin_lat": -7.0, "origin_lon": 110.0, "destination_lat": -8.0,
+        "destination_lon": 110.2, "route_distance_km": 113.0,
+    }
+    for invalid in (
+        {"route_distance_km": 20001}, {"origin_lat": 91}, {"destination_lon": 181},
+        {"started_at": (datetime.now(timezone.utc) + timedelta(minutes=3)).isoformat()},
+        {"started_at": (now - timedelta(days=31)).isoformat()},
+    ):
+        assert client.post("/api/shipments", json=form | invalid, headers=auth).status_code == 422
+
+    created = client.post("/api/shipments", json=form, headers=auth)
+    assert created.status_code == 201, created.text
+    shipment_id = created.json()["id"]
+    url = f"/api/shipments/{shipment_id}"
+    assert client.get(url, headers=headers(client, "operator@demo.com")).json()["route_distance_km"] == 113.0
+    with database, database.cursor() as cur:
+        cur.execute("SELECT shipment_id FROM readings WHERE device_id = %s ORDER BY ts", (device["id"],))
+        assert cur.fetchall() == [(None,), (shipment_id,), (shipment_id,), (shipment_id,)]
+        cur.execute("UPDATE readings SET simulated = true, buffered = true WHERE device_id = %s AND ts = %s",
+                    (device["id"], now - timedelta(minutes=15)))
+
+    for suffix in ("readings", "forecast"):
+        assert client.get(f"{url}/{suffix}", headers=other).status_code == 404
+    assert client.patch(url, json={"status": "completed"}, headers=other).status_code == 404
+
+    query = {"limit": 2, "bucket": "5m", "from": (now - timedelta(hours=1)).isoformat()}
+    first = client.get(f"{url}/readings", params=query, headers=auth).json()
+    second = client.get(f"{url}/readings", params=query | {"cursor": first["next_cursor"]}, headers=auth).json()
+    assert len(first["items"]) == 2 and len(second["items"]) == 1
+    assert first["items"][0] == {
+        "ts": form["started_at"].replace("+00:00", "Z"), "temp_c": 2.0, "count": 1,
+        "buffered": True, "simulated": True,
+    }
+    assert first["items"][-1]["ts"] < second["items"][0]["ts"]
+    assert second["next_cursor"] is None
+    assert client.get(f"{url}/readings", headers=auth, params={"cursor": "!"}).status_code == 422
+    assert client.get(f"{url}/readings", headers=auth, params={
+        "from": (now - timedelta(days=32)).isoformat(), "to": now.isoformat(),
+    }).status_code == 422
+
+    assert client.get(f"{url}/forecast", headers=auth).json() == {"issued_at": None, "items": [], "stale": True}
+    with database, database.cursor() as cur:
+        cur.execute("""
+            INSERT INTO forecasts (device_id, issued_at, horizon_min, target_ts, predicted_c, model_version)
+            SELECT %s, %s, 30, %s, 3.25, 'test'
+            """, (device["id"], now - timedelta(minutes=35), now - timedelta(minutes=5)))
+    assert client.get(f"{url}/forecast", headers=auth).json()["stale"] is True
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE forecasts SET issued_at = %s, target_ts = %s WHERE device_id = %s",
+                    (now, now + timedelta(minutes=30), device["id"]))
+    forecast = client.get(f"{url}/forecast", headers=auth).json()
+    assert forecast["stale"] is False and forecast["items"][0]["predicted_c"] == 3.25
+
+    for ended in (now - timedelta(minutes=16), datetime.now(timezone.utc) + timedelta(minutes=3)):
+        assert client.patch(url, json={"status": "completed", "ended_at": ended.isoformat()},
+                            headers=auth).status_code == 422
+    ended = now - timedelta(minutes=8)
+    done = client.patch(url, json={"status": "completed", "ended_at": ended.isoformat()}, headers=auth)
+    assert done.status_code == 200, done.text
+    assert datetime.fromisoformat(done.json()["ended_at"]) == ended
+    assert client.patch(url, json={"status": "aborted"}, headers=auth).status_code == 409
+    assert len(client.get(f"{url}/readings", headers=auth).json()["items"]) == 2
+    overlap = client.post("/api/shipments", json=form, headers=auth)
+    assert overlap.status_code == 409
+    assert overlap.json()["error"]["message"] == "Shipment overlaps another shipment on this device"
+
+
+def test_shipment_starts_are_serialized_per_device(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    auth = headers(client)
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-RACE", "label": "Boks paralel", "link_type": "cellular",
+    }).json()
+    form = {"device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+            "origin": "Asal", "destination": "Tujuan",
+            "started_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}
+    barrier = threading.Barrier(2)
+
+    def start():
+        barrier.wait(timeout=5)
+        return client.post("/api/shipments", headers=auth, json=form)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(start) for _ in range(2)]
+        responses = sorted([request.result() for request in requests], key=lambda res: res.status_code)
+    assert [res.status_code for res in responses] == [201, 409]
+    assert responses[1].json()["error"]["message"] == "Shipment overlaps another shipment on this device"
+
+
+def test_patch_device_and_reveal_key(client, caplog):
+    owner = headers(client)
+    admin = headers(client, "operator@demo.com")
+    other = headers(client, "other@test.local")
+    viewer = headers(client, "viewer@demo.com")
+    device = client.post("/api/devices", headers=owner, json={
+        "device_id": "KRIO-LORA-PATCH", "label": "Boks LoRa", "link_type": "lora",
+        "static_lat": -7, "static_lon": 110,
+    }).json()
+    url = f"/api/devices/{device['id']}"
+    for invalid in ({"static_lat": None}, {"static_lon": 181}, {"device_id": "changed"}, {"link_type": "cellular"}):
+        assert client.patch(url, headers=owner, json=invalid).status_code == 422
+    patched = client.patch(url, headers=admin, json={"label": "Gudang", "static_lat": -8})
+    assert patched.status_code == 200
+    assert (patched.json()["label"], patched.json()["lat"], patched.json()["lon"]) == ("Gudang", -8, 110)
+    assert client.patch(url, headers=viewer, json={"label": "Gudang"}).status_code == 403
+    assert client.patch(url, headers=other, json={"label": "Gudang"}).status_code == 404
+    assert client.get(f"{url}/key", headers=viewer).status_code == 403
+    assert client.get(f"{url}/key", headers=other).status_code == 404
+    with caplog.at_level("INFO", logger="services.api.manage"):
+        for auth in (owner, admin):
+            key = client.get(f"{url}/key", headers=auth)
+            assert key.json() == {"device_id": device["device_id"], "device_key": device["device_key"]}
+            assert key.headers["cache-control"] == "private, no-store"
+    assert caplog.text.count(device["device_id"]) == 2
+    assert device["device_key"] not in caplog.text
+
+
+def test_geocode_auth_cache_rate_limits_and_failure(client, database, monkeypatch):
+    from services.api import geocode
+
+    auth = headers(client)
+    viewer = headers(client, "viewer@demo.com")
+    queries = []
+
+    def upstream(path, params):
+        queries.append((path, params))
+        if params.get("q") == "broken upstream":
+            raise TimeoutError
+        return [] if path == "search" else {"display_name": "Indonesia"}
+
+    monkeypatch.setattr(geocode, "_fetch", upstream)
+    timestamp = [geocode.monotonic()]
+    monkeypatch.setattr(geocode, "monotonic", lambda: timestamp[0])
+    monkeypatch.setattr(geocode, "sleep", lambda duration: None)
+    search = "/api/geocode/search"
+    reverse = "/api/geocode/reverse"
+    assert client.get(search, params={"q": "Jakarta"}).status_code == 401
+    assert client.get(search, params={"q": "Jo"}, headers=auth).status_code == 422
+    assert client.get(reverse, params={"lat": 99, "lon": 110}, headers=auth).status_code == 422
+    assert client.get(search, params={"q": " Jakarta "}, headers=auth).json() == []
+    assert client.get(search, params={"q": "JAKARTA"}, headers=viewer).json() == []
+    assert len(queries) == 1
+    with database.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (geocode.UPSTREAM_LOCK,))
+        assert client.get(reverse, params={"lat": -7, "lon": 110}, headers=viewer).status_code == 429
+    database.rollback()
+    assert client.get(reverse, params={"lat": -7, "lon": 110}, headers=viewer).json()["display_name"] == "Indonesia"
+    for _ in range(9):
+        assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 200
+    assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 429
+    timestamp[0] += 61
+    assert client.get(search, params={"q": "Broken upstream"}, headers=auth).status_code == 502
+    timestamp[0] += 24 * 60 * 60
+    assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 200
+    assert len(queries) == 4

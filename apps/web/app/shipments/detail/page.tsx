@@ -1,9 +1,11 @@
 "use client";
 
 import { ArrowLeft, Camera, CheckCircle2, FileDown, SearchX, Truck, XCircle } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
+import { AdminEditor } from "@/components/AdminEditor";
 import { AiInfo } from "@/components/AiInfo";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
@@ -11,11 +13,11 @@ import {
   ForecastFacts,
   ForecastLegend,
   freshForecasts,
-  useForecasts,
   withForecasts,
 } from "@/components/ForecastPanel";
 import { HeroBanner } from "@/components/HeroBanner";
 import { RangePicker } from "@/components/RangePicker";
+import { MapAttribution } from "@/components/MapAttribution";
 import { RouteLine } from "@/components/RouteLine";
 import { ShelfLifePanel, useShelfLife } from "@/components/ShelfLifePanel";
 import { ShipmentQuality, useQualityChecks } from "@/components/ShipmentQuality";
@@ -24,7 +26,7 @@ import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
 import { alertTitle, plainMessage } from "@/lib/alertCopy";
-import { api, apiResponse, session, type Alert, type Device, type Reading, type Shipment } from "@/lib/api";
+import { api, apiResponse, ApiError, session, type Alert, type Device, type Forecast, type Reading, type Shipment, type ShipmentForecast, type ShipmentReadings } from "@/lib/api";
 import {
   conditionStatus,
   findDataGaps,
@@ -37,15 +39,21 @@ import {
   temp,
 } from "@/lib/format";
 import { describeFreshness } from "@/lib/freshness";
-import { loadShipmentRoute } from "@/lib/geocode";
+import { loadShipmentRoute, shipmentRoute } from "@/lib/geocode";
 import { usePoll } from "@/lib/usePoll";
-import { formatAxisTick, localTimeZoneLabel, useTimeRange } from "@/lib/useTimeRange";
+import { formatAxisTick, localTimeZoneLabel, toDateTimeLocalValue, useTimeRange } from "@/lib/useTimeRange";
+
+const RouteMap = dynamic(() => import("@/components/RouteMapInner"), { ssr: false });
 
 function Detail() {
   const id = useSearchParams().get("id")?.trim() ?? "";
   const tzLabel = useMemo(() => localTimeZoneLabel(), []);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
+  const [finishStatus, setFinishStatus] = useState<"completed" | "aborted" | null>(null);
+  const [endTime, setEndTime] = useState("");
+  const [endChanged, setEndChanged] = useState(false);
+  const [finishError, setFinishError] = useState("");
   const [downloading, setDownloading] = useState(false);
 
   async function downloadReport() {
@@ -74,7 +82,9 @@ function Detail() {
   );
   const s = id && shipment.data?.id === id ? shipment.data : null;
   const notFound = !id || shipment.errorStatus === 404 || shipment.errorStatus === 422;
-  const canEdit = session()?.user.role !== "viewer";
+  const role = session()?.user.role;
+  const canEdit = role === "owner" || role === "admin";
+  const route = s ? shipmentRoute(s, loadShipmentRoute(s.id)) : null;
 
   const shipmentMinMs = s ? Date.parse(s.started_at) : null;
   const shipmentMaxMs = s?.ended_at ? Date.parse(s.ended_at) : null;
@@ -90,37 +100,64 @@ function Detail() {
   );
   const d = device.data;
 
-  async function finish(status: "complete" | "abort") {
-    if (!s) return;
-    const verb = status === "complete" ? "Selesaikan" : "Batalkan";
-    if (!window.confirm(`${verb} pengiriman ${s.product_name}? Perangkat akan bebas untuk pengiriman berikutnya.`)) return;
+  function openFinish(status: "completed" | "aborted") {
+    setEndTime(toDateTimeLocalValue(Date.now()));
+    setEndChanged(false);
+    setFinishError("");
+    setFinishStatus(status);
+  }
+
+  async function finish() {
+    if (!s || !finishStatus || busy) return;
+    const endedAt = finishStatus === "completed" && endChanged ? new Date(endTime) : null;
+    if (endedAt && (!Number.isFinite(endedAt.getTime()) || endedAt.getTime() < Date.parse(s.started_at))) {
+      setFinishError("Waktu selesai harus sama dengan atau setelah waktu mulai.");
+      return;
+    }
+    if (endedAt && endedAt.getTime() > Date.now()) {
+      setFinishError("Waktu selesai tidak boleh melewati waktu sekarang.");
+      return;
+    }
     setBusy(true);
-    setFailure("");
+    setFinishError("");
     try {
-      await api<Shipment>(`/shipments/${s.id}/${status}`, { method: "PATCH" });
+      await api<Shipment>(`/shipments/${s.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: finishStatus, ended_at: endedAt?.toISOString() }),
+      });
+      setFinishStatus(null);
       shipment.refresh();
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "Perubahan belum dapat disimpan.");
+      setFinishError(error instanceof ApiError && error.status === 409
+        ? "Pengiriman ini sudah berakhir. Muat ulang halaman untuk melihat statusnya."
+        : "Perubahan belum dapat disimpan. Periksa waktu selesai dan coba lagi.");
     } finally {
       setBusy(false);
     }
   }
 
   const readings = usePoll(
-    () => {
-      if (!s || s.id !== id) return Promise.resolve<Reading[]>([]);
+    async () => {
+      if (!s || s.id !== id) return [];
       const win = timeRange.resolveQueryWindow();
-      if (win.fromMs >= win.toMs) return Promise.resolve<Reading[]>([]);
+      if (win.fromMs >= win.toMs) return [];
       const q = new URLSearchParams({
-        device_id: s.device_id,
         from: new Date(win.fromMs).toISOString(),
         to: new Date(win.toMs).toISOString(),
         bucket: win.bucket,
+        limit: "5000",
       });
-      return api<Reading[]>(`/readings?${q}`);
+      const items: Reading[] = [];
+      do {
+        const page = await api<ShipmentReadings>(`/shipments/${s.id}/readings?${q}`);
+        items.push(...page.items);
+        if (page.next_cursor) q.set("cursor", page.next_cursor);
+        else q.delete("cursor");
+      } while (q.has("cursor"));
+      return items;
     },
     10000,
-    [s?.device_id, s?.started_at, s?.ended_at, timeRange.queryKey],
+    [s?.id, s?.started_at, s?.ended_at, timeRange.queryKey],
   );
 
   const alerts = usePoll(
@@ -143,7 +180,17 @@ function Detail() {
   const active = s ? isActiveShipment(s) : false;
   const stale = active && d ? isStale(d) : false;
   const cond = s ? conditionStatus(s, { alerts: allAlerts, device: d ?? undefined }) : null;
-  const forecasts = useForecasts(active ? s?.device_id : undefined, s ? timeRange.queryRange[0] : null);
+  const forecasts = usePoll(
+    async (): Promise<Forecast[]> => {
+      if (!s || !active) return [];
+      const latest = await api<ShipmentForecast>(`/shipments/${s.id}/forecast`);
+      const issued_at = latest.issued_at;
+      if (latest.stale || !issued_at || Date.parse(issued_at) < Date.parse(s.started_at)) return [];
+      return latest.items.map((row) => ({ ...row, issued_at }));
+    },
+    10000,
+    [s?.id, active],
+  );
   const measured = useMemo(
     () =>
       (readings.data ?? []).map((r) => ({
@@ -261,7 +308,7 @@ function Detail() {
               <RouteLine
                 origin={s.origin}
                 destination={s.destination}
-                distanceKm={loadShipmentRoute(s.id)?.distanceKm}
+                distanceKm={route?.distanceKm}
               />
             </div>
           )}
@@ -327,17 +374,52 @@ function Detail() {
                   </p>
                 </div>
                 <div className="subpage-actions">
-                  <button type="button" className="btn-pill-primary is-sm" disabled={busy} onClick={() => finish("complete")}>
+                  <button type="button" className="btn-pill-primary is-sm" disabled={busy} onClick={() => openFinish("completed")}>
                     <CheckCircle2 size={14} />
                     <span>Selesaikan</span>
                   </button>
-                  <button type="button" className="btn-ghost is-sm" disabled={busy} onClick={() => finish("abort")}>
+                  <button type="button" className="btn-ghost is-sm" disabled={busy} onClick={() => openFinish("aborted")}>
                     <XCircle size={14} />
                     <span>Batalkan</span>
                   </button>
                 </div>
               </div>
             </section>
+          )}
+
+          {finishStatus && (
+            <AdminEditor
+              title={finishStatus === "completed" ? "Selesaikan pengiriman" : "Batalkan pengiriman"}
+              onClose={() => setFinishStatus(null)}
+            >
+              <form onSubmit={(event) => { event.preventDefault(); void finish(); }} aria-busy={busy}>
+                {finishStatus === "completed" ? (
+                  <div className="field-group">
+                    <label htmlFor="shipment-finish-time">Waktu selesai</label>
+                    <input
+                      id="shipment-finish-time"
+                      className="field-input"
+                      type="datetime-local"
+                      value={endTime}
+                      onChange={(event) => { setEndTime(event.target.value); setEndChanged(true); }}
+                      disabled={busy}
+                      required
+                    />
+                  </div>
+                ) : (
+                  <p className="field-hint">Boks akan tersedia untuk pengiriman berikutnya.</p>
+                )}
+                {finishError && <div className="note-box is-error" role="alert">{finishError}</div>}
+                <div className="subpage-actions" style={{ marginTop: 16 }}>
+                  <button type="button" className="btn-ghost" disabled={busy} onClick={() => setFinishStatus(null)}>
+                    Kembali
+                  </button>
+                  <button type="submit" className="btn-pill-primary" disabled={busy}>
+                    {busy ? "Menyimpan..." : finishStatus === "completed" ? "Selesaikan pengiriman" : "Batalkan pengiriman"}
+                  </button>
+                </div>
+              </form>
+            </AdminEditor>
           )}
 
           {failure && (
@@ -396,6 +478,16 @@ function Detail() {
               detail={plainMessage(critical[0], { deviceLabel: s.device_label })}
               stat={{ label: "Belum selesai", value: String(critical.length) }}
             />
+          )}
+
+          {(route?.origin || route?.destination) && (
+            <section className="surface-card is-stack">
+              <h2 className="card-title">Peta rute</h2>
+              <div className="route-picker-map-wrap">
+                <RouteMap key={s.id} originPoint={route.origin ?? null} destinationPoint={route.destination ?? null} />
+                <MapAttribution />
+              </div>
+            </section>
           )}
 
           <section className="surface-card is-stack">

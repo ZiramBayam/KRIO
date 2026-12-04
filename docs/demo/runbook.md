@@ -156,3 +156,18 @@ diperlukan `KRIO_SMTP_USERNAME` serta `KRIO_SMTP_PASSWORD` di
 `/etc/krio/krio.env`. Port 587 menggunakan STARTTLS. Port 465 menggunakan
 TLS langsung. Tetapkan `KRIO_DASHBOARD_URL` ke URL dashboard dan jalankan
 `sudo systemctl restart krio-api` setelah konfigurasi berubah.
+
+### Pencarian lokasi pengiriman
+
+Pencarian dan penamaan titik peta memakai layanan publik Nominatim. Isi
+`KRIO_GEOCODE_CONTACT` dengan kontak pengelola aplikasi untuk User-Agent.
+Kirim hanya nama lokasi umum. Kebijakan layanan membatasi seluruh aplikasi
+ke satu permintaan hulu per detik dan mengizinkan pencarian yang dimulai
+pengguna lewat tombol cari. Lihat [kebijakan Nominatim](https://operations.osmfoundation.org/policies/nominatim/).
+
+Cache 24 jam dan batas 10 permintaan per pengguna per menit berada di memori
+setiap worker. Batas satu permintaan hulu per detik dibagi oleh worker melalui
+advisory lock PostgreSQL. Respons 429 berarti pencarian bisa dicoba kembali.
+Untuk skala produksi, gunakan geocoder sendiri seperti Photon atau Pelias.
+`KRIO_GEOCODE_BASE_URL` memungkinkan penggantian ke instance atau proksi
+yang menyediakan kontrak pencarian dan penamaan titik Nominatim.

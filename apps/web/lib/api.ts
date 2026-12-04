@@ -24,8 +24,11 @@ export type Shipment = {
   id: string; device_id: string; device_label: string; product_id: string; product_name: string;
   origin: string; destination: string; handler_name: string | null; status: string;
   started_at: string; ended_at: string | null; temp_min_c: number; temp_max_c: number;
+  origin_lat: number | null; origin_lon: number | null;
+  destination_lat: number | null; destination_lon: number | null; route_distance_km: number | null;
 };
-export type Reading = { ts: string; temp_c: number; count: number; buffered: boolean };
+export type Reading = { ts: string; temp_c: number; count: number; buffered: boolean; simulated: boolean };
+export type ShipmentReadings = { items: Reading[]; next_cursor: string | null };
 export type Product = {
   id: string; name: string; temp_min_c: number; temp_max_c: number; shelf_life_ref_h: number;
   ea_j_per_mol: number; t_ref_k: number;
@@ -33,6 +36,9 @@ export type Product = {
 export type RegisteredDevice = Device & { device_key: string };
 export type Forecast = {
   issued_at: string; horizon_min: 30 | 60; target_ts: string; predicted_c: number; model_version: string;
+};
+export type ShipmentForecast = {
+  issued_at: string | null; items: Omit<Forecast, "issued_at">[]; stale: boolean;
 };
 export type Alert = {
   id: string; device_id: string; shipment_id: string | null; kind: string;

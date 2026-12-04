@@ -53,14 +53,14 @@ export function RouteLocationPicker({
   const [openField, setOpenField] = useState<RoutePinMode | null>(null);
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [searching, setSearching] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState("");
+  const searchTimer = useRef<number | undefined>(undefined);
   const [resolvingPin, setResolvingPin] = useState<RoutePinMode | null>(null);
   const [fitToken, setFitToken] = useState(0);
 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const reverseAbortRef = useRef<AbortController | null>(null);
-
-  const activeQuery = openField === "origin" ? origin : openField === "destination" ? destination : "";
 
   // Close suggestion dropdown when clicking outside
   useEffect(() => {
@@ -74,43 +74,49 @@ export function RouteLocationPicker({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, []);
 
-  // Debounced geocoding search whenever an input is focused & edited
-  useEffect(() => {
-    if (!openField) return;
-    const trimmed = activeQuery.trim();
-    // Instant local matches first for zero-latency feel
-    setSuggestions(filterPresetPlaces(trimmed));
+  // Local presets can autocomplete. Public Nominatim searches are submitted explicitly.
+  function resetSearch() {
+    window.clearTimeout(searchTimer.current);
+    searchAbortRef.current?.abort();
+    setSearching(false);
+    setLookupMessage("");
+  }
 
-    if (trimmed.length < 2) {
-      setSearching(false);
+  function openSuggestions(field: RoutePinMode, query: string) {
+    resetSearch();
+    setOpenField(field);
+    setSuggestions(filterPresetPlaces(query));
+  }
+
+  function searchLocation(field: RoutePinMode, query: string) {
+    openSuggestions(field, query);
+    const trimmed = query.trim();
+    if (trimmed.length < 3 || trimmed.length > 120) {
+      setLookupMessage("Masukkan 3 sampai 120 karakter untuk mencari lokasi.");
       return;
     }
-
     setSearching(true);
-    const timer = window.setTimeout(() => {
-      searchAbortRef.current?.abort();
-      const ctrl = new AbortController();
-      searchAbortRef.current = ctrl;
+    const ctrl = new AbortController();
+    searchAbortRef.current = ctrl;
+    searchTimer.current = window.setTimeout(() => {
       searchPlaces(trimmed, ctrl.signal)
         .then((items) => {
-          if (!ctrl.signal.aborted) {
-            setSuggestions(items);
-            setSearching(false);
-          }
+          if (ctrl.signal.aborted) return;
+          setSuggestions(items);
+          if (items.length === 0) setLookupMessage("Lokasi belum ditemukan. Coba nama wilayah atau pilih titik di peta.");
         })
         .catch(() => {
+          if (!ctrl.signal.aborted) setLookupMessage("Pencarian lokasi sedang sibuk, coba lagi sebentar.");
+        })
+        .finally(() => {
           if (!ctrl.signal.aborted) setSearching(false);
         });
-    }, 340);
-
-    return () => {
-      window.clearTimeout(timer);
-      searchAbortRef.current?.abort();
-    };
-  }, [activeQuery, openField]);
+    }, 500);
+  }
 
   useEffect(() => {
     return () => {
+      window.clearTimeout(searchTimer.current);
       searchAbortRef.current?.abort();
       reverseAbortRef.current?.abort();
     };
@@ -148,7 +154,10 @@ export function RouteLocationPicker({
         onDestinationPointChange(pt);
       }
       setOpenField(null);
+      setLookupMessage("");
       setResolvingPin(mode);
+      if (mode === "origin") onOriginChange(formatCoordPair(pt));
+      else onDestinationChange(formatCoordPair(pt));
 
       reverseAbortRef.current?.abort();
       const ctrl = new AbortController();
@@ -161,7 +170,10 @@ export function RouteLocationPicker({
           setResolvingPin(null);
         })
         .catch(() => {
-          if (!ctrl.signal.aborted) setResolvingPin(null);
+          if (!ctrl.signal.aborted) {
+            setLookupMessage("Pencarian lokasi sedang sibuk, coba lagi sebentar.");
+            setResolvingPin(null);
+          }
         });
     },
     [
@@ -178,6 +190,7 @@ export function RouteLocationPicker({
     const pt = { lat: devicePoint.lat, lon: devicePoint.lon };
     onOriginPointChange(pt);
     if (!origin.trim()) {
+      setLookupMessage("");
       onOriginChange(devicePoint.label ? `Lokasi ${devicePoint.label}` : formatCoordPair(pt));
       setResolvingPin("origin");
       reverseAbortRef.current?.abort();
@@ -191,7 +204,10 @@ export function RouteLocationPicker({
           }
         })
         .catch(() => {
-          if (!ctrl.signal.aborted) setResolvingPin(null);
+          if (!ctrl.signal.aborted) {
+            setLookupMessage("Pencarian lokasi sedang sibuk, coba lagi sebentar.");
+            setResolvingPin(null);
+          }
         });
     }
     setActiveMode("destination");
@@ -264,7 +280,12 @@ export function RouteLocationPicker({
               Lokasi asal
             </label>
             <div className="route-picker-input-wrap">
-              <Search size={14} className="route-picker-search-icon" aria-hidden="true" />
+              <button
+                type="button" className="route-picker-clear-btn" aria-label="Cari lokasi asal"
+                onClick={() => searchLocation("origin", origin)}
+              >
+                <Search size={14} aria-hidden="true" />
+              </button>
               <input
                 id="shipment-form-origin"
                 name="origin"
@@ -276,11 +297,19 @@ export function RouteLocationPicker({
                 value={origin}
                 onFocus={() => {
                   setActiveMode("origin");
-                  setOpenField("origin");
+                  openSuggestions("origin", origin);
                 }}
                 onChange={(e) => {
+                  reverseAbortRef.current?.abort();
+                  setResolvingPin(null);
                   onOriginChange(e.target.value);
-                  setOpenField("origin");
+                  openSuggestions("origin", e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    searchLocation("origin", origin);
+                  }
                 }}
               />
               {origin && (
@@ -292,7 +321,7 @@ export function RouteLocationPicker({
                     onOriginChange("");
                     onOriginPointChange(null);
                     setActiveMode("origin");
-                    setOpenField("origin");
+                    openSuggestions("origin", "");
                   }}
                 >
                   <X size={13} />
@@ -342,7 +371,12 @@ export function RouteLocationPicker({
               Lokasi tujuan
             </label>
             <div className="route-picker-input-wrap">
-              <Search size={14} className="route-picker-search-icon" aria-hidden="true" />
+              <button
+                type="button" className="route-picker-clear-btn" aria-label="Cari lokasi tujuan"
+                onClick={() => searchLocation("destination", destination)}
+              >
+                <Search size={14} aria-hidden="true" />
+              </button>
               <input
                 id="shipment-form-destination"
                 name="destination"
@@ -354,11 +388,19 @@ export function RouteLocationPicker({
                 value={destination}
                 onFocus={() => {
                   setActiveMode("destination");
-                  setOpenField("destination");
+                  openSuggestions("destination", destination);
                 }}
                 onChange={(e) => {
+                  reverseAbortRef.current?.abort();
+                  setResolvingPin(null);
                   onDestinationChange(e.target.value);
-                  setOpenField("destination");
+                  openSuggestions("destination", e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    searchLocation("destination", destination);
+                  }
                 }}
               />
               {destination && (
@@ -370,7 +412,7 @@ export function RouteLocationPicker({
                     onDestinationChange("");
                     onDestinationPointChange(null);
                     setActiveMode("destination");
-                    setOpenField("destination");
+                    openSuggestions("destination", "");
                   }}
                 >
                   <X size={13} />
@@ -423,6 +465,9 @@ export function RouteLocationPicker({
           <ArrowUpDown size={14} aria-hidden="true" />
         </button>
       </div>
+
+      <p className="field-hint">Pencarian lokasi memakai OpenStreetMap.</p>
+      {lookupMessage && <p className="field-hint" role="status">{lookupMessage}</p>}
 
       {/* Interactive map canvas */}
       <div className="route-picker-map-wrap">

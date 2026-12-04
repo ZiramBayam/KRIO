@@ -54,9 +54,14 @@ def sigma_outside_windows(residuals: pd.DataFrame, windows: list[AnomalyWindow])
     return estimate_sigma(residuals.loc[normal, "residual"].tolist())
 
 
-def evaluate_grid(residuals: pd.DataFrame, windows: list[AnomalyWindow], sigma_c: float) -> list[dict]:
-    readings = list(zip(residuals["timestamp"], residuals["residual"]))
-    weeks = (residuals["timestamp"].max() - residuals["timestamp"].min()).total_seconds() / 604800.0
+def evaluate_grid(
+    residuals: pd.DataFrame, windows: list[AnomalyWindow], sigma_c: float,
+    *, blocks: list[pd.DataFrame] | None = None,
+) -> list[dict]:
+    parts = blocks if blocks is not None else [residuals]
+    readings = [list(zip(part["timestamp"], part["residual"])) for part in parts]
+    weeks = sum((part["timestamp"].max() - part["timestamp"].min()).total_seconds() / 604800
+                for part in parts if not part.empty)
     rows = []
     grid = itertools.product(MULTIPLIERS, DOOR_MAX_MINUTES, COOLING_MIN_MINUTES, K_OVER_SIGMA)
     for multiplier, door, cooling, k_ratio in grid:
@@ -67,20 +72,25 @@ def evaluate_grid(residuals: pd.DataFrame, windows: list[AnomalyWindow], sigma_c
             door_open_max_minutes=door,
             cooling_failure_min_minutes=cooling,
         )
-        events = detect_events(readings, params)
+        events = [event for rows in readings for event in detect_events(rows, params)]
         critical = [e for e in events if e.kind == KIND_THRESHOLD]
-        outside = events_outside_windows(events, windows)
+        if blocks is None:
+            detected = sum(m.matched for m in match_events_to_windows(events, windows))
+            outside = events_outside_windows(events, windows)
+        else:
+            detected = sum(any(w.start <= e.detected_at <= w.end for e in critical) for w in windows)
+            outside = [e for e in critical if not is_in_any_window(e.detected_at, windows)]
         rows.append(
             {
                 "multiplier": multiplier,
                 "door_max_minutes": door,
                 "cooling_min_minutes": cooling,
                 "k_over_sigma": k_ratio,
-                "windows_detected": sum(m.matched for m in match_events_to_windows(events, windows)),
+                "windows_detected": detected,
                 "windows": len(windows),
                 "critical_events": len(critical),
                 "critical_outside": len(outside),
-                "critical_outside_per_week": len(outside) / weeks,
+                "critical_outside_per_week": len(outside) / weeks if weeks else 0.0,
                 "door_events": sum(e.kind == KIND_DOOR_OPEN for e in events),
             }
         )

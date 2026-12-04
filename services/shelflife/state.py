@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from .kinetics import KineticParams, accumulate_decay, mkt_c, project_remaining_pct, remaining_pct
 
@@ -31,6 +31,7 @@ def compute_state(
     readings: Sequence[tuple[datetime, float]],
     params: KineticParams,
     forecast: Sequence[dict] = (),
+    *, time_scales: Mapping[datetime, float] | None = None,
 ) -> ShelfLifeState | None:
     """None bila belum ada pembacaan.
 
@@ -41,7 +42,7 @@ def compute_state(
         return None
     ordered = sorted(readings, key=lambda row: row[0])
     latest_ts, latest_temp = ordered[-1]
-    decay = accumulate_decay(ordered, params)
+    decay = accumulate_decay(ordered, params, time_scales=time_scales)
 
     projected, version = None, None
     ahead = {row["horizon_min"]: row for row in forecast}

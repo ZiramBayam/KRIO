@@ -12,16 +12,16 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from itertools import groupby
 from statistics import median
 
-from .anomaly import load_config, predicted_excursion, residual_detections
+from .anomaly import FORECAST_FRESH, load_config, predicted_excursion, residual_detections
 from .repository import ActiveShipment, AlertRepository
 from .rules import (
     DOOR_COOLDOWN,
     KIND_DOOR_OPEN,
     KIND_OFFLINE,
     KIND_PREDICTED,
-    KIND_THRESHOLD,
     PREDICTED_COOLDOWN,
     RESIDUAL_COOLDOWN,
     RESIDUAL_FAILURE_MARKER,
@@ -29,6 +29,8 @@ from .rules import (
     evaluate_offline,
     evaluate_threshold,
 )
+
+from .timeline import simulation_time, wall_time
 
 logger = logging.getLogger(__name__)
 
@@ -66,19 +68,20 @@ class ScanResult:
         }
 
 
-def scan_thresholds(repo: AlertRepository, result: ScanResult) -> None:
+def scan_thresholds(
+    repo: AlertRepository, result: ScanResult, time_scale: Callable[[str], float] | None = None,
+) -> None:
     """Membandingkan pembacaan terbaru tiap perangkat dengan ambang produknya."""
     for reading in repo.latest_readings():
         result.devices_checked += 1
-        last_alert = repo.last_alert_at(
-            reading.tenant_id, reading.device_id, KIND_THRESHOLD, excluding=RESIDUAL_FAILURE_MARKER
-        )
+        scale = max(reading.time_scale, time_scale(str(reading.device_id)) if time_scale else 1.0)
         draft = evaluate_threshold(
             temp_c=reading.temp_c,
             ts=reading.ts,
             thresholds=reading.thresholds,
             device_label=reading.device_label,
-            last_alert_at=last_alert,
+            last_alert=repo.last_threshold_alert(reading.tenant_id, reading.device_id),
+            time_scale=scale,
         )
         if draft is None:
             continue
@@ -121,93 +124,99 @@ def forecast_model():
         return None
 
 
-def _simulated(now: datetime, value: datetime | None, scale: float) -> datetime | None:
-    """Waktu nyata ke waktu simulasi (identitas bila ``scale`` = 1)."""
-    return None if value is None else now - (now - value) * scale
-
-
-def _real(now: datetime, value: datetime | None, scale: float) -> datetime | None:
-    return None if value is None else now - (now - value) / scale
-
-
-def _publish(
-    repo: AlertRepository, shipment: ActiveShipment, draft: AlertDraft, now: datetime, scale: float
+def _publish_residual(
+    repo: AlertRepository, shipment: ActiveShipment, draft: AlertDraft, anchor: datetime, scale: float,
 ) -> None:
-    repo.insert_alert(
-        shipment.tenant_id,
-        shipment.device_id,
-        shipment.shipment_id,
-        replace(
-            draft,
-            raised_at=_real(now, draft.raised_at, scale),
-            resolved_at=_real(now, draft.resolved_at, scale),
-            predicted_for=_real(now, draft.predicted_for, scale),
-        ),
+    translated = replace(
+        draft,
+        raised_at=wall_time(draft.raised_at, anchor, scale),
+        resolved_at=wall_time(draft.resolved_at, anchor, scale) if draft.resolved_at else None,
     )
+    repo.insert_alert(shipment.tenant_id, shipment.device_id, shipment.shipment_id, translated)
 
 
-def scan_anomalies(
-    repo: AlertRepository, result: ScanResult, now: datetime, model,
-    time_scale: Callable[[str], float] | None = None,
-) -> None:
-    """Kejadian residual (#62) dan prediksi keluar batas untuk tiap pengiriman aktif."""
-    config = load_config()
+def _scan_residuals(repo, result, shipment: ActiveShipment, model, config) -> None:
+    anchor = shipment.last_reading_at
+    scale = shipment.time_scale
+    raw = repo.shipment_readings(shipment, anchor - HISTORY / scale)
+    if not raw:
+        return
+    recent = raw[-6:]
+    intervals = [right[0] - left[0] for left, right in zip(recent, recent[1:])]
+    if scale == 1.0 and intervals and median(intervals) < MIN_SAMPLING:
+        return
+
+    started_at, cold_since, start_temp_c = shipment.started_at, shipment.cold_since, shipment.start_temp_c
+    if scale > 1.0:
+        # Keep temperatures from previous real telemetry out of the demo clock.
+        started_at = raw[0][0]
+        cold_since = next((ts for ts, temp_c in raw if temp_c <= shipment.thresholds.temp_max_c), None)
+        start_temp_c = min(temp_c for ts, temp_c in raw if ts - started_at <= timedelta(hours=1) / scale)
+    readings = [(simulation_time(ts, anchor, scale), value) for ts, value in raw]
+    detections = residual_detections(
+        readings, model, config, shipment.device_label,
+        started_at=simulation_time(started_at, anchor, scale),
+        start_temp_c=start_temp_c,
+        cold_since=simulation_time(cold_since, anchor, scale) if cold_since else None,
+    )
+    for detection in detections:
+        draft = detection.draft
+        door = draft.kind == KIND_DOOR_OPEN
+        last = repo.last_alert_at(
+            shipment.tenant_id, shipment.device_id, draft.kind,
+            containing=None if door else RESIDUAL_FAILURE_MARKER,
+        )
+        cooldown = DOOR_COOLDOWN if door else RESIDUAL_COOLDOWN
+        if last is not None:
+            previous = simulation_time(last, anchor, scale)
+            if previous >= detection.started_at or draft.raised_at - previous < cooldown:
+                continue
+        _publish_residual(repo, shipment, draft, anchor, scale)
+        if door:
+            result.door_alerts += 1
+        else:
+            result.residual_alerts += 1
+        result.messages.append(f"[{draft.severity}] {draft.message}")
+
+
+def _scan_prediction(repo, result, shipment: ActiveShipment, now: datetime) -> None:
+    groups = [(issued, list(rows)) for issued, rows in groupby(
+        repo.recent_forecasts(shipment, now), key=lambda row: row["issued_at"],
+    )]
+    if not groups:
+        return
+    issued, latest = groups[0]
+    scale = shipment.time_scale
+    if (now - issued) * scale > FORECAST_FRESH:
+        return
+
+    thresholds = shipment.thresholds
+    if len(groups) == 2 and all(
+        thresholds.deviation_c(row["predicted_c"]) == 0 for _, rows in groups for row in rows
+    ):
+        repo.resolve_predictions(shipment, groups[1][0], issued)
+
+    predicted = predicted_excursion(latest, shipment.latest_temp_c, thresholds, shipment.device_label)
+    if predicted is None:
+        return
+    last = repo.last_alert_at(shipment.tenant_id, shipment.device_id, KIND_PREDICTED)
+    if last is None or (issued - last) * scale >= PREDICTED_COOLDOWN:
+        repo.insert_alert(shipment.tenant_id, shipment.device_id, shipment.shipment_id, predicted)
+        result.predicted_alerts += 1
+        result.messages.append(f"[{predicted.severity}] {predicted.message}")
+
+
+def scan_anomalies(repo: AlertRepository, result: ScanResult, now: datetime, model) -> None:
+    config = load_config() if model is not None else None
     for shipment in repo.active_shipments():
         if shipment.last_reading_at is None:
             continue
-        scale = time_scale(str(shipment.device_id)) if time_scale else 1.0
-        since = shipment.last_reading_at - HISTORY / scale
-        raw = repo.shipment_readings(shipment.device_id, shipment.shipment_id, since)
-        recent = [b[0] - a[0] for a, b in zip(raw[-6:], raw[-5:])]
-        if scale == 1.0 and recent and median(recent) < MIN_SAMPLING:
-            continue
-        readings = [(_simulated(now, ts, scale), value) for ts, value in raw]
-        context = {
-            "started_at": _simulated(now, shipment.started_at, scale),
-            "start_temp_c": shipment.start_temp_c,
-        }
-        try:
-            detections = residual_detections(
-                readings, model, config, shipment.device_label,
-                cold_since=_simulated(now, shipment.cold_since, scale), **context,
-            )
-            # Peringatan dini hanya untuk data yang masih segar.
-            fresh = (now - shipment.last_reading_at) * scale <= timedelta(minutes=25)
-            predicted = (
-                predicted_excursion(readings, model, shipment.thresholds, shipment.device_label, **context)
-                if fresh else None
-            )
-        except Exception:  # noqa: BLE001 - satu perangkat tidak boleh menggagalkan pemindaian
-            logger.exception("Deteksi anomali gagal untuk perangkat %s", shipment.device_id)
-            continue
-
-        for detection in detections:
-            draft = detection.draft
-            door = draft.kind == KIND_DOOR_OPEN
-            last = _simulated(now, repo.last_alert_at(
-                shipment.tenant_id, shipment.device_id, draft.kind,
-                containing=None if door else RESIDUAL_FAILURE_MARKER,
-            ), scale)
-            cooldown = DOOR_COOLDOWN if door else RESIDUAL_COOLDOWN
-            if last is not None and (
-                last >= detection.started_at or draft.raised_at - last < cooldown
-            ):
-                continue
-            _publish(repo, shipment, draft, now, scale)
-            if door:
-                result.door_alerts += 1
-            else:
-                result.residual_alerts += 1
-            result.messages.append(f"[{draft.severity}] {draft.message}")
-
-        if predicted is not None:
-            last = _simulated(now, repo.last_alert_at(
-                shipment.tenant_id, shipment.device_id, KIND_PREDICTED
-            ), scale)
-            if last is None or predicted.raised_at - last >= PREDICTED_COOLDOWN:
-                _publish(repo, shipment, predicted, now, scale)
-                result.predicted_alerts += 1
-                result.messages.append(f"[{predicted.severity}] {predicted.message}")
+        _scan_prediction(repo, result, shipment, now)
+        if model is not None:
+            try:
+                _scan_residuals(repo, result, shipment, model, config)
+            except Exception:  # noqa: BLE001 - one bad model input must not block the other shipments
+                logger.exception("Deteksi anomali gagal untuk perangkat %s", shipment.device_id)
 
 
 def scan(
@@ -218,9 +227,7 @@ def scan(
     repo = AlertRepository(conn)
     result = ScanResult()
     result.resolved_offline = repo.resolve_recovered_offline()
-    scan_thresholds(repo, result)
+    scan_thresholds(repo, result, time_scale)
     scan_offline(repo, result, now, time_scale)
-    model = forecast_model()
-    if model is not None:
-        scan_anomalies(repo, result, now, model, time_scale)
+    scan_anomalies(repo, result, now, forecast_model())
     return result

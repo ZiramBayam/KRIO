@@ -19,7 +19,7 @@ import {
   stamp,
   temp,
 } from "@/lib/format";
-import { loadAllShipmentRoutes, type SavedShipmentRoute } from "@/lib/geocode";
+import { loadAllShipmentRoutes, shipmentRoute, type SavedShipmentRoute } from "@/lib/geocode";
 import { usePoll } from "@/lib/usePoll";
 
 export default function ShipmentsPage() {
@@ -36,7 +36,7 @@ export default function ShipmentsPage() {
 
   useEffect(() => {
     setSavedRoutes(loadAllShipmentRoutes());
-  }, [shipments.data]);
+  }, []);
 
   const rows = useMemo(() => shipments.data ?? [], [shipments.data]);
   const activeAlerts = useMemo(() => alerts.data ?? [], [alerts.data]);
@@ -142,7 +142,7 @@ export default function ShipmentsPage() {
                 alerts: activeAlerts,
                 device: dev,
               });
-              const routeMeta = savedRoutes[s.id];
+              const routeMeta = shipmentRoute(s, savedRoutes[s.id]);
               return (
                 <Link
                   key={s.id}
@@ -157,8 +157,7 @@ export default function ShipmentsPage() {
                       <div style={{ minWidth: 0 }}>
                         <div className="shipment-card-title">{s.product_name}</div>
                         <div className="muted shipment-card-meta">
-                          <span>{s.device_label}</span>
-                          {s.handler_name && <span>, sopir {s.handler_name}</span>}
+                          {`${s.device_label}${s.handler_name ? `, sopir ${s.handler_name}` : ""}`}
                         </div>
                       </div>
                     </div>
@@ -177,7 +176,7 @@ export default function ShipmentsPage() {
                   <RouteLine
                     origin={s.origin}
                     destination={s.destination}
-                    distanceKm={routeMeta?.distanceKm}
+                    distanceKm={routeMeta.distanceKm}
                   />
 
                   <div className="shipment-card-foot">

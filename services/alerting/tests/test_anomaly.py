@@ -16,15 +16,11 @@ def at(minutes):
 
 
 class FakeModel:
-    def __init__(self, residual=(), forecast=()):
+    def __init__(self, residual=()):
         self._residual = [(at(m), value, "lgbm-forecast-v1") for m, value in residual]
-        self._forecast = list(forecast)
 
     def residuals(self, readings, **_):
         return self._residual
-
-    def forecast(self, readings, **_):
-        return self._forecast
 
 
 def detect(residual, cold_since=START):
@@ -70,8 +66,7 @@ class PrediksiTest(unittest.TestCase):
         ]
 
     def _run(self, current, predicted):
-        model = FakeModel(forecast=self._forecast(predicted))
-        return predicted_excursion([(at(0), current)], model, FRIDGE, "Boks", START, 2.0)
+        return predicted_excursion(self._forecast(predicted), current, FRIDGE, "Boks")
 
     def test_prediksi_melewati_batas(self):
         draft = self._run(3.5, 4.6)

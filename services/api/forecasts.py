@@ -18,6 +18,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel
 
+from services.alerting.anomaly import FORECAST_FRESH
+from services.alerting.timeline import simulation_time, wall_time
+
 from .auth import Authenticated
 from .db import transaction
 
@@ -25,24 +28,29 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 HISTORY = timedelta(hours=6)     # readings handed to the model
-FRESH = timedelta(minutes=25)    # skip devices that stopped sending
+FRESH = FORECAST_FRESH    # skip devices that stopped sending
 
 SQL_ACTIVE = """
 SELECT s.device_id, s.id, s.started_at,
-       (SELECT max(f.issued_at) FROM forecasts f WHERE f.device_id = s.device_id) AS last_issued
+       (SELECT max(f.issued_at) FROM forecasts f WHERE f.device_id = s.device_id) AS last_issued,
+       latest.ts, latest.time_scale
 FROM shipments s
+JOIN LATERAL (
+    SELECT ts, time_scale FROM readings WHERE device_id = s.device_id AND shipment_id = s.id
+    ORDER BY ts DESC LIMIT 1
+) latest ON true
 WHERE s.status = 'active'
 """
 
 SQL_READINGS = """
 SELECT ts, temp_c FROM readings
-WHERE device_id = %s AND shipment_id = %s AND ts >= %s
+WHERE device_id = %s AND shipment_id = %s AND ts BETWEEN %s AND %s AND time_scale = %s
 ORDER BY ts
 """
 
 SQL_FIRST_HOUR_MIN = """
 SELECT min(temp_c) FROM readings
-WHERE device_id = %s AND shipment_id = %s AND ts <= %s
+WHERE device_id = %s AND shipment_id = %s AND ts <= %s AND time_scale = %s
 """
 
 SQL_INSERT = """
@@ -59,18 +67,20 @@ def refresh_forecasts(conn, model, now: datetime | None = None) -> int:
     written = 0
     with conn.cursor() as cur:
         cur.execute(SQL_ACTIVE)
-        for device_id, shipment_id, started_at, last_issued in cur.fetchall():
-            cur.execute(SQL_READINGS, (device_id, shipment_id, now - HISTORY))
-            readings = [(ts, float(temp)) for ts, temp in cur.fetchall()]
-            if not readings or now - readings[-1][0] > FRESH:
+        for device_id, shipment_id, started_at, last_issued, anchor, scale in cur.fetchall():
+            if (now - anchor) * scale > FRESH or (last_issued is not None and anchor <= last_issued):
                 continue
-            if last_issued is not None and readings[-1][0] <= last_issued:
+            cur.execute(SQL_READINGS, (device_id, shipment_id, anchor - HISTORY / scale, anchor, scale))
+            readings = [(simulation_time(ts, anchor, scale), float(temp)) for ts, temp in cur.fetchall()]
+            if not readings:
                 continue
-            cur.execute(SQL_FIRST_HOUR_MIN, (device_id, shipment_id, started_at + timedelta(hours=1)))
+            if scale > 1.0:
+                started_at = wall_time(readings[0][0], anchor, scale)
+            cur.execute(SQL_FIRST_HOUR_MIN, (device_id, shipment_id, started_at + timedelta(hours=1) / scale, scale))
             first_hour_min = cur.fetchone()[0]
             try:
                 rows = model.forecast(
-                    readings, started_at=started_at,
+                    readings, started_at=simulation_time(started_at, anchor, scale),
                     start_temp_c=None if first_hour_min is None else float(first_hour_min),
                 )
             except Exception:  # noqa: BLE001 - one bad device must not stop the others
@@ -80,19 +90,57 @@ def refresh_forecasts(conn, model, now: datetime | None = None) -> int:
                 if row["horizon_min"] not in (30, 60):
                     continue
                 cur.execute(SQL_INSERT, (
-                    device_id, row["issued_at"], row["horizon_min"], row["target_ts"],
+                    device_id, wall_time(row["issued_at"], anchor, scale), row["horizon_min"],
+                    wall_time(row["target_ts"], anchor, scale),
                     float(row["predicted_c"]), row["model_version"],
                 ))
                 written += 1
     return written
 
 
-class Forecast(BaseModel):
-    issued_at: datetime
+class ForecastPoint(BaseModel):
     horizon_min: Literal[30, 60]
     target_ts: datetime
     predicted_c: float
     model_version: str
+
+
+class Forecast(ForecastPoint):
+    issued_at: datetime
+
+
+class ShipmentForecast(BaseModel):
+    issued_at: datetime | None
+    items: list[ForecastPoint]
+    stale: bool
+
+
+@router.get("/shipments/{shipment_id}/forecast")
+def shipment_forecast(shipment_id: UUID, user: Authenticated) -> ShipmentForecast:
+    """The latest 30- and 60-minute forecast issued for the shipment's device."""
+    with transaction() as cur:
+        cur.execute(
+            "SELECT device_id FROM shipments WHERE id = %s AND tenant_id = %s",
+            (str(shipment_id), str(user.tenant_id)),
+        )
+        shipment = cur.fetchone()
+        if not shipment:
+            raise HTTPException(404, "Shipment not found")
+        device_id = shipment["device_id"]
+        cur.execute(
+            """
+            SELECT f.issued_at, f.horizon_min, f.target_ts, f.predicted_c, f.model_version,
+                   coalesce(r.time_scale, 1) AS time_scale
+            FROM forecasts f LEFT JOIN readings r ON (r.device_id, r.ts) = (f.device_id, f.issued_at)
+            WHERE f.device_id = %s AND f.issued_at = (SELECT max(issued_at) FROM forecasts WHERE device_id = %s)
+            ORDER BY f.horizon_min
+            """,
+            (device_id, device_id),
+        )
+        rows = cur.fetchall()
+    issued_at = rows[0]["issued_at"] if rows else None
+    stale = issued_at is None or (datetime.now(timezone.utc) - issued_at) * rows[0]["time_scale"] > FRESH
+    return ShipmentForecast(issued_at=issued_at, items=[] if stale else rows, stale=stale)
 
 
 @router.get("/forecasts")

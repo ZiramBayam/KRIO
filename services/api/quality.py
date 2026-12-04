@@ -10,6 +10,7 @@ from datetime import datetime
 from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -66,12 +67,15 @@ def shipment_exists(cur, shipment_id, tenant_id, *, active=False):
         raise HTTPException(409, "The before photo requires an active shipment")
 
 
-MODEL_CARD = Path(__file__).resolve().parents[2] / "ml/models/cv/final/cv-eye-v4.json"
+MODEL_CARD = Path(__file__).resolve().parents[2] / "ml/models/cv/metadata.json"
+FreshnessState = Literal["loading", "loaded", "unavailable"]
+FRESHNESS_STATE: FreshnessState = "loading"
+_MODEL_LOCK = Lock()
 
 
-def model_path() -> Path:
+def model_path(filename: str) -> Path:
     """Where the cv-eye-v4 ONNX file lives. It is 343 MB, so it is not in git."""
-    default = Path(os.getenv("KRIO_DATA_DIR", Path.home() / ".local/share/krio")) / "models/cv-eye-v4.onnx"
+    default = Path(os.getenv("KRIO_DATA_DIR", Path.home() / ".local/share/krio")) / "models" / filename
     return Path(os.getenv("KRIO_FRESHNESS_MODEL", default))
 
 
@@ -84,27 +88,34 @@ def file_sha256(path: Path) -> str:
 
 
 @lru_cache(maxsize=1)
-def freshness_model():
-    """cv-eye-v4 (F8), or None so photos are still stored without a class.
-
-    The model is only loaded when its hash matches the model card, so a
-    truncated or different file never classifies user photos.
-    """
-    path = model_path()
-    if not path.is_file():
-        logger.warning("Freshness inference unavailable: %s not found", path)
-        return None
+def _load_freshness_model():
     try:
         card = json.loads(MODEL_CARD.read_text(encoding="utf-8"))
+        if card["status"] != "dipakai":
+            logger.warning("Freshness inference unavailable: model is inactive")
+            return None
+        path = model_path(card["model_file"])
+        if not path.is_file():
+            logger.warning("Freshness inference unavailable: %s not found", path)
+            return None
         if file_sha256(path) != card["onnx_sha256"]:
             logger.warning("Freshness inference unavailable: %s does not match the model card", path)
             return None
         from ml.cv.final_v4 import FinalFreshnessModel
 
         return FinalFreshnessModel(path, version=card["model_version"])
-    except (ImportError, OSError, ValueError, KeyError) as exc:
+    except Exception as exc:  # Model startup errors must leave photo evidence available.
         logger.warning("Freshness inference unavailable (%s)", type(exc).__name__)
         return None
+
+
+def freshness_model():
+    """Load the validated model once per worker and publish its readiness."""
+    global FRESHNESS_STATE
+    with _MODEL_LOCK:
+        model = _load_freshness_model()
+        FRESHNESS_STATE = "loaded" if model is not None else "unavailable"
+        return model
 
 
 def prepare_photo(raw):

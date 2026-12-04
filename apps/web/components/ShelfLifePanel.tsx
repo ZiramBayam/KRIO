@@ -58,6 +58,9 @@ export function ShelfLifePanel({
         <div className="note-box">Belum ada pembacaan suhu untuk menghitung sisa umur simpan.</div>
       )}
 
+      {data?.has_simulated_readings && (
+        <div className="note-box is-info">Termasuk data simulasi; angka tidak mewakili kondisi nyata.</div>
+      )}
       {data && remaining !== null && (
         <>
           <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
@@ -84,11 +87,6 @@ export function ShelfLifePanel({
               <div className="fact-value num">
                 {data.projected_pct_60m === null ? "Tidak tersedia" : pct(data.projected_pct_60m)}
               </div>
-              {data.projection_model_version && (
-                <span className="muted" style={{ fontSize: 11.5 }}>
-                  Model {data.projection_model_version}
-                </span>
-              )}
             </div>
             <div className="fact-box">
               <div className="fact-label">Suhu rata-rata kinetik (MKT)</div>

@@ -54,7 +54,8 @@ export const AI_COPY: Record<AiInfoKind, AiCopyEntry> = {
     summary:
       "Memberikan indikasi awal tingkat kesegaran ikan dari foto close-up mata ikan berdasarkan pola perubahan visual menurut hari penyimpanan pada dataset publik.",
     bullets: [
-      "Membaca bagian tengah foto close-up mata ikan untuk memperkirakan tingkat kesegaran berbasis kategori hari penyimpanan dari dataset latih publik.",
+      "Membaca bagian tengah foto close-up mata dan memberi satu dari dua hasil: Segar atau Tidak segar.",
+      "Skor rata-rata kedua kelas (macro-F1) mencapai 0,610 pada uji utama dan 0,682 pada ujian luar.",
       "Bila keyakinan model rendah (di bawah ambang 70%), hasil akan ditandai secara khusus sebagai kurang yakin agar diperiksa ulang secara langsung.",
       "Digunakan sebagai pelengkap catatan suhu pengiriman sebelum dan sesudah distribusi.",
     ],
@@ -65,6 +66,6 @@ export const AI_COPY: Record<AiInfoKind, AiCopyEntry> = {
       "Hanya indikasi visual awal, bukan kepastian mutu dan tidak boleh dipakai menentukan keamanan pangan.",
     ],
     source:
-      "Dataset publik Freshness of the Fish Eyes (Prasetyo dkk., 2022, CC BY 4.0) dengan uji luar DaFiF (2024) dan MFED (ml/reports/cv_eye_evaluation.md & ml/models/cv/final/README.md).",
+      "Dataset publik Freshness of the Fish Eyes (Prasetyo dkk., 2022, CC BY 4.0) dengan uji luar DaFiF (2024) dan MFED (ml/models/cv/final/README.md).",
   },
 };

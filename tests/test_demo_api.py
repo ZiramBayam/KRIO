@@ -33,7 +33,7 @@ def test_checked_in_openapi_matches_the_application():
 
 
 @pytest.fixture(scope="module")
-def database():
+def database(tmp_path_factory):
     dsn = os.getenv("KRIO_TEST_DATABASE_URL")
     if not dsn:
         pytest.skip("Set KRIO_TEST_DATABASE_URL to a migrated, empty test database")
@@ -42,6 +42,7 @@ def database():
             ("DATABASE_URL", dsn),
             ("JWT_SECRET_KEY", JWT_SECRET),
             ("KRIO_DEVICE_SECRET", DEVICE_SECRET),
+            ("KRIO_DATA_DIR", str(tmp_path_factory.mktemp("krio-api"))),
         ):
             env.setenv(key, value)
 
@@ -90,7 +91,9 @@ def device_headers(code):
 
 
 def test_health_auth_and_tenant_isolation(client):
-    assert client.get("/api/health").json() == {"status": "ok"}
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["models"]["freshness"] in ("loading", "loaded", "unavailable")
     assert client.get("/api/auth/me").status_code == 401
     assert login(client, password="invalid").status_code == 401
     auth = headers(client)
@@ -296,34 +299,57 @@ def test_cooling_failure_and_door_opening_reach_shipment_timeline(client, databa
 
 
 def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, database):
-    auth = headers(client)
+    from services.alerting.scanner import scan
+    from services.api.forecasts import refresh_forecasts
 
-    class Rising:
-        def residuals(self, readings, **_):
-            return []
+    auth = headers(client)
+    device, shipment = _replace_readings(database, "KRIO-0002", [3.0] * 15)
+    with database, database.cursor() as cur:
+        cur.execute("""
+            UPDATE readings SET ts = ts - interval '15 minutes' WHERE device_id = %s
+            """, (device,))
+        cur.execute("DELETE FROM forecasts WHERE device_id = %s", (device,))
+        cur.execute("SELECT max(ts) FROM readings WHERE device_id = %s", (device,))
+        issued_base = cur.fetchone()[0]
+
+    class Fixed:
+        peak = 4.812
 
         def forecast(self, readings, **_):
-            now = max(ts for ts, _ in readings)
-            return [{"issued_at": now, "target_ts": now + timedelta(minutes=30), "horizon_min": 30,
-                     "predicted_c": 4.8, "model_version": "lgbm-forecast-v1"}]
+            issued = max(ts for ts, _ in readings)
+            peak = self.peak if readings[-1][1] == 3.0 else 3.25
+            return [{"issued_at": issued, "target_ts": issued + timedelta(minutes=30), "horizon_min": 30,
+                     "predicted_c": peak, "model_version": "lgbm-forecast-v1"}]
 
-    device, _ = _replace_readings(database, "KRIO-0002", [3.0] * 15)
-    from services.alerting import scanner
+    model = Fixed()
+    with database:
+        refresh_forecasts(database, model, now=issued_base)
+        scan(database, now=issued_base)
+    url = f"/api/shipments/{shipment}/forecast"
+    shown = client.get(url, headers=auth).json()
+    stored = client.get("/api/forecasts", params={"device_id": device}, headers=auth).json()
+    hazard = next(row for row in stored if row["issued_at"] == shown["issued_at"])
+    matching = [a for a in client.get("/api/alerts", headers=auth).json()
+                if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
+    assert len(matching) == 1 and matching[0]["severity"] == "warning"
+    found = matching[0]
+    assert shown["items"][0]["predicted_c"] == hazard["predicted_c"]
+    assert f"diprediksi {hazard['predicted_c']:.2f} °C" in found["message"]
+    assert datetime.fromisoformat(found["predicted_for"]) == datetime.fromisoformat(hazard["target_ts"])
 
-    original = scanner.forecast_model
-    scanner.forecast_model = lambda: Rising()
-    try:
-        scan_now()
-        scan_now()
-    finally:
-        scanner.forecast_model = original
-    found = [a for a in client.get("/api/alerts", headers=auth).json()
-             if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
-    assert len(found) == 1 and found[0]["severity"] == "warning"
-    assert found[0]["predicted_for"] is not None
-    raised_at = datetime.fromisoformat(found[0]["raised_at"])
-    predicted_for = datetime.fromisoformat(found[0]["predicted_for"])
-    assert predicted_for == raised_at + timedelta(minutes=30)
+    for attempt in (1, 2):
+        issued = issued_base + timedelta(minutes=5 * attempt)
+        with database, database.cursor() as cur:
+            cur.execute("""
+                INSERT INTO readings (device_id, ts, shipment_id, seq, temp_c)
+                VALUES (%s, %s, %s, %s, 3.25)
+                """, (device, issued, shipment, 20 + attempt))
+            refresh_forecasts(database, model, now=issued)
+            scan(database, now=issued)
+            scan(database, now=issued)
+        state = next(a for a in client.get("/api/alerts?status=all", headers=auth).json() if a["id"] == found["id"])
+        assert (state["resolved_at"] is not None) == (attempt == 2)
+        assert state["acked_by"] is None
 
 
 def test_shelf_life_state_is_updated_and_served(client, database):
@@ -430,11 +456,12 @@ def test_ingest_skips_other_sources_while_device_is_simulated(client, database, 
 
     code = "KRIO-0001"
     run = simulation.Run(
-        id=uuid.uuid4(), tenant_id="t", device_id="d", device_code=code,
+        id=uuid.uuid4(), tenant_id="t", device_id=str(uuid.uuid4()), device_code=code,
         device_label=code, link="cellular", mode="normal",
     )
-    monkeypatch.setitem(simulation._runs, "t", run)
-    now = datetime.now(timezone.utc)
+    with simulation.registry(update=True) as runs:
+        runs["t"] = {"view": run.view().model_dump(mode="json"), "pid": os.getpid(), "stop_requested": False}
+    now = datetime.now(timezone.utc).replace(microsecond=0)
     auth = device_headers(code)
 
     background = build_payload(DeviceConfig(code), now, 1, 3.0)
@@ -445,7 +472,11 @@ def test_ingest_skips_other_sources_while_device_is_simulated(client, database, 
     sim_auth = {**auth, simulation.SOURCE_HEADER: simulation.SOURCE_SIMULATION}
     assert client.post("/api/ingest", json=simulated, headers=sim_auth).status_code == 201
 
+    with database, database.cursor() as cur:
+        cur.execute("SELECT time_scale FROM readings WHERE device_id = %s AND ts = %s", (seed_id(code), now + timedelta(seconds=1)))
+        assert cur.fetchone()[0] == simulation.SPEED
     run.state = "finished"
+    simulation.publish(run)
     assert client.post("/api/ingest", json=background, headers=auth).status_code == 201
 
 
@@ -565,7 +596,12 @@ def test_forecast_job_stores_rows_once_per_reading_and_serves_them(client, datab
     assert main.refresh_forecasts_once() in (0, None)
 
     monkeypatch.setattr(main, "forecast_model", lambda: Fixed())
-    main.refresh_forecasts_once()
+    for _ in range(100):
+        if main.refresh_forecasts_once() is not None:
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("Forecast refresh never obtained its lock")
     assert main.refresh_forecasts_once() in (0, None)  # no new reading, no new forecast
 
     auth = headers(client)
@@ -780,19 +816,31 @@ def test_freshness_model_loads_only_the_file_named_by_the_model_card(client, tmp
     monkeypatch.setattr(onnxruntime, "InferenceSession", FakeSession)
 
     def load():
-        quality.freshness_model.cache_clear()
+        quality._load_freshness_model.cache_clear()
         return quality.freshness_model()
 
+    # Health is observational, even while startup is still loading.
+    monkeypatch.setattr(quality, "FRESHNESS_STATE", "loading", raising=False)
+    details = {"model_version": "cv-eye-v4", "model_file": onnx.name, "status": "dipakai"}
+
+    def forbidden_load():
+        pytest.fail("Health must not load the model")
+    with monkeypatch.context() as check:
+        check.setattr(quality, "freshness_model", forbidden_load)
+        assert client.get("/api/health").json() == {"status": "ok", "models": {"freshness": "loading"}}
+
     try:
+        card.write_text(json.dumps({**details, "onnx_sha256": "0" * 64}))
         assert load() is None  # file missing: photos are stored without a class
+        assert client.get("/api/health").json()["models"]["freshness"] == "unavailable"
         onnx.parent.mkdir()
         onnx.write_bytes(b"model bytes")
-        card.write_text(json.dumps({"model_version": "cv-eye-v4", "onnx_sha256": "0" * 64}))
         assert load() is None  # hash differs from the card
-        card.write_text(json.dumps({"model_version": "cv-eye-v4",
-                                    "onnx_sha256": hashlib.sha256(b"model bytes").hexdigest()}))
+        assert client.get("/api/health").json()["models"]["freshness"] == "unavailable"
+        card.write_text(json.dumps({**details, "onnx_sha256": hashlib.sha256(b"model bytes").hexdigest()}))
         model = load()
         assert model is not None and model.session.path == str(onnx)
+        assert client.get("/api/health").json() == {"status": "ok", "models": {"freshness": "loaded"}}
 
         stream = BytesIO()
         Image.new("RGB", (64, 64), "gray").save(stream, "PNG")
@@ -806,7 +854,7 @@ def test_freshness_model_loads_only_the_file_named_by_the_model_card(client, tmp
         assert (body["freshness_class"], body["confidence"], body["low_confidence"], body["model_version"]) == (
             "tidak_segar", 0.9, False, "cv-eye-v4")
     finally:
-        quality.freshness_model.cache_clear()
+        quality._load_freshness_model.cache_clear()
 
 
 def test_backlog_api_error_shape(client):
@@ -1056,3 +1104,422 @@ def test_team_user_management(client, database):
         cur.execute("DELETE FROM shipment_photo_links WHERE id = %s", (link_id,))
     assert client.delete(f"/api/users/{new_viewer['id']}", headers=owner_h).status_code == 204
 
+
+
+def test_shipment_backfill_cursor_and_finishing(client, database):
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-BACKFILL", "label": "Boks backfill", "link_type": "cellular",
+    }).json()
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+    now -= timedelta(minutes=now.minute % 5)
+    for i, minutes in enumerate((20, 15, 10, 5), 1):
+        payload = build_payload(DeviceConfig(device["device_id"]), now - timedelta(minutes=minutes), i, 2.0)
+        assert client.post("/api/ingest", json=payload, headers=device_headers(device["device_id"])).status_code == 201
+    form = {
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Asal", "destination": "Tujuan", "started_at": (now - timedelta(minutes=15)).isoformat(),
+        "origin_lat": -7.0, "origin_lon": 110.0, "destination_lat": -8.0,
+        "destination_lon": 110.2, "route_distance_km": 113.0,
+    }
+    for invalid in (
+        {"route_distance_km": 20001}, {"origin_lat": 91}, {"destination_lon": 181},
+        {"started_at": (datetime.now(timezone.utc) + timedelta(minutes=3)).isoformat()},
+        {"started_at": (now - timedelta(days=31)).isoformat()},
+    ):
+        assert client.post("/api/shipments", json=form | invalid, headers=auth).status_code == 422
+
+    created = client.post("/api/shipments", json=form, headers=auth)
+    assert created.status_code == 201, created.text
+    shipment_id = created.json()["id"]
+    url = f"/api/shipments/{shipment_id}"
+    assert client.get(url, headers=headers(client, "operator@demo.com")).json()["route_distance_km"] == 113.0
+    with database, database.cursor() as cur:
+        cur.execute("SELECT shipment_id FROM readings WHERE device_id = %s ORDER BY ts", (device["id"],))
+        assert cur.fetchall() == [(None,), (shipment_id,), (shipment_id,), (shipment_id,)]
+        cur.execute("UPDATE readings SET simulated = true, buffered = true WHERE device_id = %s AND ts = %s",
+                    (device["id"], now - timedelta(minutes=15)))
+
+    for suffix in ("readings", "forecast"):
+        assert client.get(f"{url}/{suffix}", headers=other).status_code == 404
+    assert client.patch(url, json={"status": "completed"}, headers=other).status_code == 404
+
+    query = {"limit": 2, "bucket": "5m", "from": (now - timedelta(hours=1)).isoformat()}
+    first = client.get(f"{url}/readings", params=query, headers=auth).json()
+    second = client.get(f"{url}/readings", params=query | {"cursor": first["next_cursor"]}, headers=auth).json()
+    assert len(first["items"]) == 2 and len(second["items"]) == 1
+    first_reading = first["items"][0]
+    assert first_reading | {"ts": datetime.fromisoformat(first_reading["ts"])} == {
+        "ts": datetime.fromisoformat(form["started_at"]), "temp_c": 2.0, "count": 1,
+        "buffered": True, "simulated": True,
+    }
+    assert datetime.fromisoformat(first["items"][-1]["ts"]) < datetime.fromisoformat(second["items"][0]["ts"])
+    assert second["next_cursor"] is None
+    assert client.get(f"{url}/readings", headers=auth, params={"cursor": "!"}).status_code == 422
+    assert client.get(f"{url}/readings", headers=auth, params={
+        "from": (now - timedelta(days=32)).isoformat(), "to": now.isoformat(),
+    }).status_code == 422
+
+    assert client.get(f"{url}/forecast", headers=auth).json() == {"issued_at": None, "items": [], "stale": True}
+    with database, database.cursor() as cur:
+        cur.execute("""
+            INSERT INTO forecasts (device_id, issued_at, horizon_min, target_ts, predicted_c, model_version)
+            SELECT %s, %s, 30, %s, 3.25, 'test'
+            """, (device["id"], now - timedelta(minutes=35), now - timedelta(minutes=5)))
+    assert client.get(f"{url}/forecast", headers=auth).json()["stale"] is True
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE forecasts SET issued_at = %s, target_ts = %s WHERE device_id = %s",
+                    (now, now + timedelta(minutes=30), device["id"]))
+    forecast = client.get(f"{url}/forecast", headers=auth).json()
+    assert forecast["stale"] is False and forecast["items"][0]["predicted_c"] == 3.25
+
+    for ended in (now - timedelta(minutes=16), datetime.now(timezone.utc) + timedelta(minutes=3)):
+        assert client.patch(url, json={"status": "completed", "ended_at": ended.isoformat()},
+                            headers=auth).status_code == 422
+    ended = now - timedelta(minutes=8)
+    done = client.patch(url, json={"status": "completed", "ended_at": ended.isoformat()}, headers=auth)
+    assert done.status_code == 200, done.text
+    assert datetime.fromisoformat(done.json()["ended_at"]) == ended
+    assert client.patch(url, json={"status": "aborted"}, headers=auth).status_code == 409
+    assert len(client.get(f"{url}/readings", headers=auth).json()["items"]) == 2
+    overlap = client.post("/api/shipments", json=form, headers=auth)
+    assert overlap.status_code == 409
+    assert overlap.json()["error"]["message"] == "Shipment overlaps another shipment on this device"
+
+
+def test_shipment_starts_are_serialized_per_device(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    auth = headers(client)
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-RACE", "label": "Boks paralel", "link_type": "cellular",
+    }).json()
+    form = {"device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+            "origin": "Asal", "destination": "Tujuan",
+            "started_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()}
+    barrier = threading.Barrier(2)
+
+    def start():
+        barrier.wait(timeout=5)
+        return client.post("/api/shipments", headers=auth, json=form)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        requests = [pool.submit(start) for _ in range(2)]
+        responses = sorted([request.result() for request in requests], key=lambda res: res.status_code)
+    assert [res.status_code for res in responses] == [201, 409]
+    assert responses[1].json()["error"]["message"] == "Shipment overlaps another shipment on this device"
+
+
+def test_patch_device_and_reveal_key(client, caplog):
+    owner = headers(client)
+    admin = headers(client, "operator@demo.com")
+    other = headers(client, "other@test.local")
+    viewer = headers(client, "viewer@demo.com")
+    device = client.post("/api/devices", headers=owner, json={
+        "device_id": "KRIO-LORA-PATCH", "label": "Boks LoRa", "link_type": "lora",
+        "static_lat": -7, "static_lon": 110,
+    }).json()
+    url = f"/api/devices/{device['id']}"
+    for invalid in ({"static_lat": None}, {"static_lon": 181}, {"device_id": "changed"}, {"link_type": "cellular"}):
+        assert client.patch(url, headers=owner, json=invalid).status_code == 422
+    patched = client.patch(url, headers=admin, json={"label": "Gudang", "static_lat": -8})
+    assert patched.status_code == 200
+    assert (patched.json()["label"], patched.json()["lat"], patched.json()["lon"]) == ("Gudang", -8, 110)
+    assert client.patch(url, headers=viewer, json={"label": "Gudang"}).status_code == 403
+    assert client.patch(url, headers=other, json={"label": "Gudang"}).status_code == 404
+    assert client.get(f"{url}/key", headers=viewer).status_code == 403
+    assert client.get(f"{url}/key", headers=other).status_code == 404
+    with caplog.at_level("INFO", logger="services.api.manage"):
+        for auth in (owner, admin):
+            key = client.get(f"{url}/key", headers=auth)
+            assert key.json() == {"device_id": device["device_id"], "device_key": device["device_key"]}
+            assert key.headers["cache-control"] == "private, no-store"
+    assert caplog.text.count(device["device_id"]) == 2
+    assert device["device_key"] not in caplog.text
+
+
+def test_geocode_auth_cache_rate_limits_and_failure(client, database, monkeypatch):
+    from services.api import geocode
+
+    auth = headers(client)
+    viewer = headers(client, "viewer@demo.com")
+    queries = []
+
+    def upstream(path, params):
+        queries.append((path, params))
+        if params.get("q") == "broken upstream":
+            raise TimeoutError
+        return [] if path == "search" else {"display_name": "Indonesia"}
+
+    monkeypatch.setattr(geocode, "_fetch", upstream)
+    timestamp = [geocode.monotonic()]
+    monkeypatch.setattr(geocode, "monotonic", lambda: timestamp[0])
+    monkeypatch.setattr(geocode, "sleep", lambda duration: None)
+    search = "/api/geocode/search"
+    reverse = "/api/geocode/reverse"
+    assert client.get(search, params={"q": "Jakarta"}).status_code == 401
+    assert client.get(search, params={"q": "Jo"}, headers=auth).status_code == 422
+    assert client.get(reverse, params={"lat": 99, "lon": 110}, headers=auth).status_code == 422
+    assert client.get(search, params={"q": " Jakarta "}, headers=auth).json() == []
+    assert client.get(search, params={"q": "JAKARTA"}, headers=viewer).json() == []
+    assert len(queries) == 1
+    with database.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (geocode.UPSTREAM_LOCK,))
+        assert client.get(reverse, params={"lat": -7, "lon": 110}, headers=viewer).status_code == 429
+    database.rollback()
+    assert client.get(reverse, params={"lat": -7, "lon": 110}, headers=viewer).json()["display_name"] == "Indonesia"
+    for _ in range(9):
+        assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 200
+    assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 429
+    timestamp[0] += 61
+    assert client.get(search, params={"q": "Broken upstream"}, headers=auth).status_code == 502
+    timestamp[0] += 24 * 60 * 60
+    assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 200
+    assert len(queries) == 4
+
+
+def test_compliance_pdf_sections_and_invalidation(client, database, tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image
+    from pypdf import PdfReader
+
+    from services.api import quality
+
+    monkeypatch.setenv("KRIO_DATA_DIR", str(tmp_path))
+    auth = headers(client)
+    viewer = headers(client, "viewer@demo.com")
+    other = headers(client, "other@test.local")
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-PDF", "label": "Boks laporan", "link_type": "cellular",
+    }).json()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    shipment = client.post("/api/shipments", headers=auth, json={
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Gudang & es", "destination": "Pasar", "handler_name": "Pak Joko",
+        "started_at": (now - timedelta(minutes=30)).isoformat(), "route_distance_km": 90,
+    }).json()
+    detail = f"/api/shipments/{shipment['id']}"
+    report_url = detail + "/report"
+    for seq, minutes, temp in ((1, 30, 2), (2, 25, 5), (4, 5, 3)):
+        payload = build_payload(DeviceConfig(device["device_id"]), now - timedelta(minutes=minutes), seq, temp)
+        assert client.post("/api/ingest", json=payload, headers=device_headers(device["device_id"])).status_code == 201
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE readings SET buffered = true WHERE device_id = %s AND seq = 2", (device["id"],))
+        cur.execute("UPDATE readings SET simulated = true WHERE device_id = %s AND seq = 4", (device["id"],))
+        issued = now - timedelta(minutes=5)
+        cur.execute("""
+            INSERT INTO forecasts (device_id, issued_at, horizon_min, target_ts, predicted_c, model_version)
+            VALUES (%s, %s, 60, %s, 3.5, 'internal-model')
+            """, (device["id"], issued, issued + timedelta(hours=1)))
+        cur.execute("""
+            INSERT INTO alerts (tenant_id, device_id, shipment_id, kind, severity, raised_at,
+                                resolved_at, acked_by, message, email_pending_at)
+            SELECT u.tenant_id, %s::uuid, %s::uuid, 'PREDICTED_EXCURSION', 'warning', %s, %s, u.id, 'internal-model', NULL::timestamptz
+            FROM users u WHERE u.email = 'admin@demo.com'
+            UNION ALL
+            SELECT u.tenant_id, %s::uuid, %s::uuid, 'KEGAGALAN_PENDINGIN', 'critical', %s, NULL, NULL,
+                   'kegagalan pendingin terduga internal-model', NULL
+            FROM users u WHERE u.email = 'admin@demo.com'
+            """, (device["id"], shipment["id"], now, now, device["id"], shipment["id"], now))
+
+    def photo_bytes(color):
+        stream = BytesIO()
+        Image.new("RGB", (720, 500), color).save(stream, "PNG")
+        return stream.getvalue()
+
+    monkeypatch.setattr(quality, "freshness_model", lambda: None)
+    before = client.post(detail + "/quality-checks", headers={**auth, "Content-Type": "image/png"},
+                         content=photo_bytes("blue"))
+    assert before.status_code == 201
+    token = client.post(detail + "/photo-links", headers=auth).json()["token"]
+    assert client.post(f"/api/public/photo-links/{token}/upload", headers={"Content-Type": "image/png"},
+                       content=photo_bytes("green")).status_code == 204
+    with database, database.cursor() as cur:
+        cur.execute("""
+            UPDATE fish_quality_checks SET freshness_class = 'tidak_segar', confidence = 0.93,
+                model_version = 'internal-model', low_confidence = false
+            WHERE shipment_id = %s AND stage = 'after'
+            """, (shipment["id"],))
+
+    assert client.get(report_url, headers=other).status_code == 404
+    first = client.get(report_url, headers=viewer)
+    assert first.status_code == 200, first.text
+    assert f"krio-{shipment['id']}-sementara.pdf" in first.headers["content-disposition"]
+    pdf = PdfReader(BytesIO(first.content))
+    body = " ".join(" ".join(page.extract_text() for page in pdf.pages).split())
+    for expected in (
+        "Laporan Compliance KRIO", "(Sementara, pengiriman masih berjalan)", "Boks laporan (KRIO-PDF, Seluler)",
+        "Pak Joko", "Gudang & es", "Pasar (90 km)", "Masih berjalan", "WIB", "Ringkasan Suhu",
+        "Rata-rata", "MKT", "Durasi total", "Jumlah pembacaan", "Durasi di luar rentang", "Paket hilang",
+        "Data hasil sinkronisasi", "Tidak ada data", "Waktu (UTC)", "Pelanggaran Ambang Suhu",
+        "Daftar Kejadian", "Suhu diperkirakan melewati batas", "Pendingin diduga bermasalah", "admin@demo.com",
+        "Umur Simpan", "belum dikalibrasi lokal", "Pemeriksaan Visual", "Tautan sopir",
+        "Penilaian visual tidak aktif", "Tidak segar", "93%", "belum divalidasi uji organoleptik",
+        "Hasil visual tidak sejalan", "Laporan ini memuat pembacaan simulasi",
+    ):
+        assert expected in body, expected
+    assert "internal-model" not in body
+    assert "Jumlah pembacaan 3" in body
+    assert "Data hasil sinkronisasi 33.3%" in body
+    assert "Proyeksi 60 menit" in body
+    images = [img for page in pdf.pages for img in page.images]
+    assert len(images) == 2
+    assert all(max(img.image.size) == 600 for img in images)
+
+    # An active report can reuse a recent result after observations change.
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE readings SET simulated = false WHERE device_id = %s", (device["id"],))
+    assert client.get(report_url, headers=auth).content == first.content
+    assert client.patch(detail, headers=auth, json={"status": "completed"}).status_code == 200
+    final = client.get(report_url, headers=auth)
+    assert f"krio-{shipment['id']}.pdf" in final.headers["content-disposition"]
+    assert final.content != first.content
+    final_body = "\n".join(page.extract_text() for page in PdfReader(BytesIO(final.content)).pages)
+    assert "Masih berjalan" not in final_body
+    assert "Laporan ini memuat pembacaan simulasi" not in final_body
+    assert client.get(report_url, headers=auth).content == final.content
+
+    # Old rows without a fingerprint are refreshed even if the file still exists.
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE reports SET fingerprint = NULL WHERE shipment_id = %s", (shipment["id"],))
+    assert client.get(report_url, headers=auth).status_code == 200
+    with database, database.cursor() as cur:
+        cur.execute("SELECT fingerprint FROM reports WHERE shipment_id = %s ORDER BY generated_at DESC LIMIT 1",
+                    (shipment["id"],))
+        assert len(cur.fetchone()[0]) == 64
+
+    # A missing image should leave a readable record.
+    for path in tmp_path.rglob("*.jpg"):
+        path.unlink()
+    missing = client.get(report_url, headers=auth, params={"force": "true"})
+    missing_body = "\n".join(page.extract_text() for page in PdfReader(BytesIO(missing.content)).pages)
+    assert "Foto tidak ditemukan di penyimpanan" in missing_body
+
+
+def test_pdf_discrepancy_matches_frontend_thresholds():
+    import re
+    from pathlib import Path
+
+    from services.api.discrepancy import (
+        discrepancy_note, visual_bad_min_remaining_pct, visual_good_max_remaining_pct,
+    )
+
+    ts = (Path(__file__).resolve().parents[1] / "apps/web/lib/freshness.ts").read_text()
+    for field, value in (("visualBadMinRemainingPct", visual_bad_min_remaining_pct),
+                         ("visualGoodMaxRemainingPct", visual_good_max_remaining_pct)):
+        assert int(re.search(rf"\b{field}:\s*(\d+)", ts).group(1)) == value
+    assert discrepancy_note(None, True, 95) is None
+    assert discrepancy_note("tidak_segar", True, None).startswith("Hasil visual berkeyakinan rendah")
+    assert discrepancy_note("tidak_segar", False, 75).startswith("Hasil visual tidak sejalan")
+    assert discrepancy_note("tidak_segar", False, 74.99) is None
+    assert discrepancy_note("segar", False, 40) is None
+    assert discrepancy_note("sangat_segar", False, 39.99).startswith("Estimasi suhu")
+    assert discrepancy_note("unknown", False, 39.99) is None
+
+
+def test_new_shipment_residual_without_a_worker_local_simulation(client, database):
+    """Only the sending worker owns the demo. The scanning worker sees persisted readings."""
+    from services.alerting.scanner import scan
+
+    auth = headers(client)
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-RESIDUAL", "label": "Boks baru", "link_type": "cellular",
+    }).json()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    started = now - timedelta(minutes=15)
+    shipment = client.post("/api/shipments", headers=auth, json={
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Gudang", "destination": "Pasar", "started_at": started.isoformat(),
+    }).json()
+
+    for minute in range(0, 76, 5):
+        measured = 2.0 if minute <= 30 else 2.0 + (minute - 30) * 0.32
+        ts = started + timedelta(minutes=minute / 20)
+        with database, database.cursor() as cur:
+            cur.execute("""
+                INSERT INTO readings (device_id, shipment_id, ts, seq, temp_c, simulated, time_scale)
+                VALUES (%s, %s, %s, %s, %s, true, 20)
+                """, (device["id"], shipment["id"], ts, minute // 5, measured))
+            scan(database, now=ts)
+
+    with database, database.cursor() as cur:
+        cur.execute("""
+            SELECT min(raised_at) FROM alerts
+            WHERE shipment_id = %s AND severity = 'critical' AND message LIKE '%%kegagalan pendingin terduga%%'
+            """, (shipment["id"],))
+        first = cur.fetchone()[0]
+    assert first is not None
+    assert (first - started) * 20 < timedelta(minutes=60)
+
+
+def test_shelf_life_integrates_each_interval_on_its_reading_clock(client, database):
+    from services.shelflife.kinetics import KineticParams, accumulate_decay
+    from services.shelflife.repository import load_state
+
+    auth = headers(client)
+    product = client.get("/api/products", headers=auth).json()[0]
+    params = KineticParams.from_product(product)
+    start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=20)
+    series = [(start + timedelta(minutes=i), temperature) for i, temperature in enumerate([2.0, 2.5, 3.0])]
+    states = []
+    for scale in (1, 20):
+        device = client.post("/api/devices", headers=auth, json={
+            "device_id": f"KRIO-LIFESCALE-{scale}", "label": "Boks umur simpan", "link_type": "cellular",
+        }).json()
+        shipment = client.post("/api/shipments", headers=auth, json={
+            "device_id": device["id"], "product_id": product["id"],
+            "origin": "Gudang", "destination": "Pasar", "started_at": start.isoformat(),
+        }).json()
+        with database, database.cursor() as cur:
+            for seq, (ts, temp_c) in enumerate(series):
+                cur.execute("""
+                    INSERT INTO readings (device_id, shipment_id, ts, seq, temp_c, simulated, time_scale)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """, (device["id"], shipment["id"], ts, seq, temp_c, scale != 1, scale))
+            cur.execute("SELECT tenant_id FROM shipments WHERE id = %s", (shipment["id"],))
+            tenant = cur.fetchone()[0]
+            _, state = load_state(cur, shipment["id"], tenant)
+            states.append(state)
+    real, simulated = states
+    assert real.accumulated_decay == accumulate_decay(series, params)
+    assert simulated.accumulated_decay == pytest.approx(real.accumulated_decay * 20)
+    assert simulated.remaining_pct < real.remaining_pct
+    assert simulated.mkt_c == real.mkt_c
+
+
+def test_simulation_markers_follow_readings_for_alerts_and_shelf_life(client, database):
+    auth = headers(client)
+    other = headers(client, "other@test.local")
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-DEMO-MARKERS", "label": "Boks penanda", "link_type": "cellular",
+    }).json()
+    start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=30)
+    shipment = client.post("/api/shipments", headers=auth, json={
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Gudang", "destination": "Pasar", "started_at": start.isoformat(),
+    }).json()
+    shelf_url = f"/api/shipments/{shipment['id']}/shelf-life"
+    assert client.get(shelf_url, headers=other).status_code == 404
+    assert client.get(shelf_url, headers=auth).json()["has_simulated_readings"] is False
+
+    simulated_at = start + timedelta(minutes=20)
+    with database, database.cursor() as cur:
+        cur.execute("""
+            INSERT INTO readings (device_id, shipment_id, ts, seq, temp_c, simulated, time_scale)
+            VALUES (%s, %s, %s, 1, 4.5, true, 20)
+            """, (device["id"], shipment["id"], simulated_at))
+        for offset, message in ((-2, "Sebelum demo"), (-1, "Jelang demo"), (15, "Saat demo"), (16, "Sesudah demo")):
+            cur.execute("""
+                INSERT INTO alerts (tenant_id, device_id, shipment_id, kind, severity, raised_at, message, email_pending_at)
+                SELECT tenant_id, device_id, id, 'KEGAGALAN_PENDINGIN', 'warning', %s, %s, NULL
+                FROM shipments WHERE id = %s
+                """, (simulated_at + timedelta(minutes=offset), message, shipment["id"]))
+    assert client.get(shelf_url, headers=auth).json()["has_simulated_readings"] is True
+    expected = {"Sebelum demo": False, "Jelang demo": True, "Saat demo": True, "Sesudah demo": False}
+    alerts = {a["message"]: a for a in client.get("/api/alerts?status=all", headers=auth).json()
+              if a["shipment_id"] == shipment["id"] and a["message"] in expected}
+    assert {message: a["simulated"] for message, a in alerts.items()} == expected
+    ack = client.post(f"/api/alerts/{alerts['Saat demo']['id']}/ack", headers=auth)
+    assert ack.status_code == 200 and ack.json()["simulated"] is True

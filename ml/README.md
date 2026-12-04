@@ -1,7 +1,6 @@
 # ml
 
-Notebook eksplorasi, skrip latih, evaluasi, artefak model
+Notebook eksplorasi, skrip latih, evaluasi, dan artefak model KRIO.
 
-## Status
-
-Belum diimplementasikan. Lihat issue terkait di GitHub Projects.
+- [Waktu peringatan dini pada pengiriman uji Dataset A](reports/lead_time.md)
+- [Kalibrasi dan validasi detektor gangguan pada Dataset B](reports/anomaly_calibration.md)

@@ -3,14 +3,15 @@
 import { Bell, Check, Clock, ExternalLink, Play, Square, Thermometer } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AdminEditor } from "@/components/AdminEditor";
 import { AlertBadge } from "@/components/AlertBadge";
 import { AppShell } from "@/components/AppShell";
 import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TempChart } from "@/components/TempChart";
 import { alertTitle, plainMessage } from "@/lib/alertCopy";
-import { api, session, type Alert, type Device, type Mode, type Reading, type Simulation } from "@/lib/api";
-import { deviceStatus, isStale, link, simClock, STATUS, temp } from "@/lib/format";
+import { api, ApiError, session, type Alert, type Device, type Mode, type Reading, type Shipment, type Simulation } from "@/lib/api";
+import { deviceStatus, isActiveShipment, isStale, link, simClock, STATUS, temp } from "@/lib/format";
 import { usePoll } from "@/lib/usePoll";
 
 const SCENARIOS: { mode: Mode; name: string; desc: string; shape: string }[] = [
@@ -68,6 +69,8 @@ function Preview({ shape, offline, active }: { shape: string; offline?: boolean;
   );
 }
 
+type SimulationSelection = { device_id: string; mode: Mode };
+
 export default function SimulationPage() {
   const sim = usePoll(() => api<Simulation | null>("/simulation"), 2000);
   const running = sim.data?.state === "running";
@@ -77,7 +80,9 @@ export default function SimulationPage() {
   const [mode, setMode] = useState<Mode>("excursion");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const canRun = session()?.user.role !== "viewer";
+  const [confirmRun, setConfirmRun] = useState<SimulationSelection | null>(null);
+  const role = session()?.user.role;
+  const canRun = role === "owner" || role === "admin";
 
   useEffect(() => {
     if (sim.data && (running || !deviceId)) setDeviceId(sim.data.device_id);
@@ -166,22 +171,31 @@ export default function SimulationPage() {
       ? "sync-pulse-dot is-alert"
       : "sync-pulse-dot is-idle";
 
-  async function start() {
-    if (!deviceId) return;
+  async function start(confirmed?: SimulationSelection) {
+    if (!deviceId || busy || !canRun) return;
+    const selection = confirmed ?? { device_id: deviceId, mode };
     setBusy(true);
     setFailure(null);
     try {
-      sim.setData(
-        await api<Simulation>("/simulation", {
-          method: "POST",
-          body: JSON.stringify({ device_id: deviceId, mode }),
-        }),
-      );
+      if (!confirmed) {
+        const shipments = await api<Shipment[]>("/shipments");
+        if (shipments.some((shipment) => shipment.device_id === selection.device_id && isActiveShipment(shipment))) {
+          setConfirmRun(selection);
+          return;
+        }
+      }
+      setConfirmRun(null);
+      sim.setData(await api<Simulation>("/simulation", {
+        method: "POST",
+        body: JSON.stringify(selection),
+      }));
+      void sim.refresh();
     } catch (err) {
-      setFailure(err instanceof Error ? err.message : "Simulasi gagal dimulai.");
+      setFailure(err instanceof ApiError && err.status === 409
+        ? "Masih ada simulasi berjalan. Tunggu sampai selesai."
+        : "Simulasi belum bisa dimulai. Coba lagi sebentar.");
     } finally {
       setBusy(false);
-      sim.refresh();
     }
   }
 
@@ -215,12 +229,25 @@ export default function SimulationPage() {
           <p className="page-subtitle">
             Pilih boks dan kejadian, lalu lihat bagaimana KRIO merespons. Satu jam simulasi selesai dalam sekitar 3 menit.
           </p>
+          <p className="field-hint">Ini simulasi untuk demo, bukan bukti akurasi model.</p>
         </div>
         <span className="chip">
           <Clock size={14} />
           <span>1 detik nyata sama dengan {speed} detik simulasi</span>
         </span>
       </div>
+
+      {confirmRun && (
+        <AdminEditor title="Jalankan simulasi" onClose={() => setConfirmRun(null)}>
+          <p>Simulasi akan menambahkan data tiruan ke pengiriman aktif boks ini dan tampil di laporan. Lanjutkan?</p>
+          <div className="subpage-actions" style={{ marginTop: 16 }}>
+            <button type="button" className="btn-ghost" onClick={() => setConfirmRun(null)}>Batal</button>
+            <button type="button" className="btn-pill-primary" disabled={busy} onClick={() => void start(confirmRun)}>
+              Lanjutkan
+            </button>
+          </div>
+        </AdminEditor>
+      )}
 
       {failure && (
         <div className="note-box is-error" role="alert">
@@ -315,7 +342,7 @@ export default function SimulationPage() {
               <button
                 type="button"
                 className="btn-pill-primary sim-cta-btn"
-                onClick={start}
+                onClick={() => void start()}
                 disabled={busy || !deviceId || !canRun}
               >
                 <Play size={15} />

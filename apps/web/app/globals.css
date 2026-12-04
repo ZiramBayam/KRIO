@@ -1396,6 +1396,12 @@ p {
   font-size: 11.5px;
   font-weight: 500;
   color: var(--ink-secondary);
+  text-align: center;
+}
+
+.bar-label-note {
+  display: block;
+  font-size: 9px;
 }
 
 .bar-col.is-active .bar-label {

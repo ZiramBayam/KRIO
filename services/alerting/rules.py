@@ -40,6 +40,8 @@ RESIDUAL_COOLDOWN = timedelta(minutes=30)
 
 # Ambang keparahan, dinyatakan sebagai simpangan dari batas produk (°C).
 SEVERITY_CRITICAL_C = 5.0
+ESCALATION_STEP_C = 2.0
+ESCALATION_MIN_INTERVAL = timedelta(minutes=10)
 
 # Jendela peredaman agar satu kejadian tidak membanjiri pengguna (PRD §6, F2).
 THRESHOLD_COOLDOWN = timedelta(minutes=30)
@@ -98,29 +100,44 @@ def severity_for(deviation_c: float) -> str:
     return "critical" if deviation_c > SEVERITY_CRITICAL_C else "warning"
 
 
+@dataclass(frozen=True)
+class ThresholdAlert:
+    raised_at: datetime
+    severity: str
+    deviation_c: float | None
+
+
 def evaluate_threshold(
     temp_c: float,
     ts: datetime,
     thresholds: ThresholdRange,
     device_label: str,
     last_alert_at: datetime | None = None,
+    *,
+    last_alert: ThresholdAlert | None = None,
+    time_scale: float = 1.0,
 ) -> AlertDraft | None:
-    """Menilai satu pembacaan terhadap rentang produk.
-
-    Mengembalikan ``None`` bila suhu masih aman, atau bila peringatan sejenis
-    untuk perangkat yang sama sudah terbit dalam 30 menit terakhir.
-    """
+    """Allow a significant escalation after 10 minutes within the usual cooldown."""
     deviation = thresholds.deviation_c(temp_c)
-    if deviation == 0.0:
+    if deviation == 0:
         return None
-    if last_alert_at is not None and ts - last_alert_at < THRESHOLD_COOLDOWN:
-        return None
+
+    severity = severity_for(deviation)
+    last_time = last_alert.raised_at if last_alert else last_alert_at
+    if last_time is not None and (ts - last_time) * time_scale < THRESHOLD_COOLDOWN:
+        if last_alert is None or (ts - last_time) * time_scale < ESCALATION_MIN_INTERVAL:
+            return None
+        higher_severity = severity == "critical" and last_alert.severity == "warning"
+        greater_deviation = (last_alert.deviation_c is not None
+                             and deviation - last_alert.deviation_c >= ESCALATION_STEP_C)
+        if not (higher_severity or greater_deviation):
+            return None
 
     arah = "di atas" if temp_c > thresholds.temp_max_c else "di bawah"
     batas = thresholds.temp_max_c if temp_c > thresholds.temp_max_c else thresholds.temp_min_c
     return AlertDraft(
         kind=KIND_THRESHOLD,
-        severity=severity_for(deviation),
+        severity=severity,
         raised_at=ts,
         message=(
             f"{device_label}: suhu {temp_c:.2f} °C, {deviation:.2f} °C {arah} "

@@ -12,6 +12,7 @@ import { DataQualityCard } from "@/components/DataQualityCard";
 import { DeviceMiniMap } from "@/components/DeviceMiniMap";
 import {
   ForecastFacts,
+  consecutiveBreachStart,
   ForecastLegend,
   freshForecasts,
   useForecasts,
@@ -21,7 +22,7 @@ import { RangePicker } from "@/components/RangePicker";
 import { SignalBars } from "@/components/SignalBars";
 import { StaleBanner } from "@/components/StaleBanner";
 import { StatusBadge } from "@/components/StatusBadge";
-import { TempChart } from "@/components/TempChart";
+import { findSimulatedRanges, TempChart } from "@/components/TempChart";
 import { alertTitle, plainMessage } from "@/lib/alertCopy";
 import { api, session, type Alert, type Device, type Reading } from "@/lib/api";
 import {
@@ -131,7 +132,7 @@ function Detail() {
             <ArrowLeft size={15} />
             <span>Kembali ke daftar perangkat</span>
           </Link>
-          <h1 className="page-title">{d ? d.label : notFound ? "Data tidak ditemukan" : "Detail perangkat"}</h1>
+          <h1 className="page-title">{d?.label ?? "Detail perangkat"}</h1>
           {d && (
             <p className="page-subtitle">
               Kode {d.device_id} lewat jaringan {link(d.link_type)}, data terakhir {ago(d.reading_at ?? d.last_seen_at)}.
@@ -253,6 +254,7 @@ function Detail() {
                 min={d.temp_min_c}
                 max={d.temp_max_c}
                 gaps={gaps}
+                simulatedRanges={findSimulatedRanges(readings.data ?? [], timeRange.bucket)}
                 xLabel="waktu"
                 domainX={timeRange.isZoomed ? timeRange.displayRange : undefined}
                 fullDomainX={timeRange.baseRange}
@@ -279,7 +281,17 @@ function Detail() {
                 </p>
               </div>
             </div>
-            <ForecastFacts rows={forecasts.data} min={d.temp_min_c} max={d.temp_max_c} stale={stale} />
+            <ForecastFacts
+                rows={forecasts.data}
+                min={d.temp_min_c}
+                max={d.temp_max_c}
+                currentTemp={d?.temp_c ?? null}
+                breachedSince={consecutiveBreachStart(
+                  measured, d.temp_min_c, d.temp_max_c, d?.reading_at ?? null,
+                  timeRange.bucket, staleThresholdMs(d?.link_type),
+                )}
+                stale={stale}
+              />
           </section>
 
           <DataQualityCard deviceId={d.id} />
@@ -316,7 +328,7 @@ function Detail() {
                         <AlertBadge alert={a} />
                       </div>
                       <div className="tx-alert-copy">
-                        <div className="tx-name">{alertTitle(a)}</div>
+                        <div className="tx-name">{alertTitle(a)} {a.simulated && <span className="chip">Simulasi</span>}</div>
                         <div className="tx-sub">{plainMessage(a, { deviceLabel: d.label })}</div>
                         <AlertActionMeta
                           alert={a}

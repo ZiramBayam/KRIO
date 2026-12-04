@@ -1,5 +1,7 @@
 "use client";
 
+import { api, type Shipment } from "./api";
+
 export interface GeoPoint {
   lat: number;
   lon: number;
@@ -136,77 +138,31 @@ export function filterPresetPlaces(query: string): PlaceSuggestion[] {
 export async function searchPlaces(query: string, signal?: AbortSignal): Promise<PlaceSuggestion[]> {
   const trimmed = query.trim();
   const presets = filterPresetPlaces(trimmed);
-  if (trimmed.length < 2) return presets;
-
-  try {
-    const params = new URLSearchParams({
-      format: "jsonv2",
-      addressdetails: "1",
-      countrycodes: "id",
-      limit: "5",
-      q: trimmed,
-    });
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
-      signal,
-      headers: { "Accept-Language": "id,en;q=0.7" },
-    });
-    if (!res.ok) return presets;
-    const raw = (await res.json()) as NominatimItem[];
-    const remote: PlaceSuggestion[] = [];
-    for (const item of raw) {
-      const lat = Number(item.lat);
-      const lon = Number(item.lon);
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      const { label, subtitle } = conciseNominatimLabel(item);
-      remote.push({
-        id: `osm-${item.place_id}`,
-        label,
-        subtitle,
-        lat,
-        lon,
-        source: "nominatim",
-      });
-    }
-
-    // Deduplicate against presets by label similarity
-    const seen = new Set<string>();
-    const merged: PlaceSuggestion[] = [];
-    for (const item of [...remote, ...presets]) {
-      const key = item.label.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merged.push(item);
-      if (merged.length >= 6) break;
-    }
-    return merged;
-  } catch {
-    return presets;
+  if (trimmed.length < 3) return presets;
+  const raw = await api<NominatimItem[]>(`/geocode/search?${new URLSearchParams({ q: trimmed })}`, { signal });
+  const remote: PlaceSuggestion[] = [];
+  for (const item of raw) {
+    const lat = Number(item.lat ?? NaN);
+    const lon = Number(item.lon ?? NaN);
+    if (!item.display_name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const { label, subtitle } = conciseNominatimLabel(item);
+    remote.push({ id: `osm-${item.place_id}`, label, subtitle, lat, lon, source: "nominatim" });
   }
+
+  const seen = new Set<string>();
+  return [...remote, ...presets].filter((item) => {
+    const key = item.label.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6);
 }
 
-/**
- * Reverse geocode coordinates into a clean Indonesian place label.
- */
+/** Reverse geocode coordinates into a clean Indonesian place label. */
 export async function reverseGeocode(lat: number, lon: number, signal?: AbortSignal): Promise<string> {
-  try {
-    const params = new URLSearchParams({
-      format: "jsonv2",
-      lat: lat.toFixed(6),
-      lon: lon.toFixed(6),
-      zoom: "16",
-      addressdetails: "1",
-    });
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params.toString()}`, {
-      signal,
-      headers: { "Accept-Language": "id,en;q=0.7" },
-    });
-    if (!res.ok) return formatCoordPair({ lat, lon });
-    const item = (await res.json()) as NominatimItem;
-    if (!item || !item.display_name) return formatCoordPair({ lat, lon });
-    return conciseNominatimLabel(item).label;
-  } catch {
-    return formatCoordPair({ lat, lon });
-  }
+  const params = new URLSearchParams({ lat: lat.toFixed(6), lon: lon.toFixed(6) });
+  const item = await api<NominatimItem>(`/geocode/reverse?${params}`, { signal });
+  return item.display_name ? conciseNominatimLabel(item).label : formatCoordPair({ lat, lon });
 }
 
 export function loadAllShipmentRoutes(): Record<string, SavedShipmentRoute> {
@@ -225,13 +181,13 @@ export function loadShipmentRoute(shipmentId: string): SavedShipmentRoute | null
   return all[shipmentId] ?? null;
 }
 
-export function saveShipmentRoute(shipmentId: string, route: SavedShipmentRoute): void {
-  if (typeof window === "undefined") return;
-  try {
-    const all = loadAllShipmentRoutes();
-    all[shipmentId] = route;
-    localStorage.setItem(ROUTE_STORAGE_KEY, JSON.stringify(all));
-  } catch {
-    /* localStorage unavailable */
+export function shipmentRoute(shipment: Shipment, fallback?: SavedShipmentRoute | null): SavedShipmentRoute {
+  const { origin_lat, origin_lon, destination_lat, destination_lon, route_distance_km } = shipment;
+  const origin = origin_lat != null && origin_lon != null ? { lat: origin_lat, lon: origin_lon } : undefined;
+  const destination = destination_lat != null && destination_lon != null
+    ? { lat: destination_lat, lon: destination_lon } : undefined;
+  if (origin || destination || route_distance_km != null) {
+    return { origin, destination, distanceKm: route_distance_km };
   }
+  return fallback ?? {};
 }

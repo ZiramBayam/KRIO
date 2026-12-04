@@ -27,8 +27,27 @@ systemctl daemon-reload
 systemctl enable --quiet krio-api krio-emulator
 systemctl enable --quiet --now krio-backup.timer krio-partitions.timer
 systemctl restart krio-api
-for _ in $(seq 20); do curl -fsS http://127.0.0.1:8000/api/health >/dev/null 2>&1 && break; sleep 1; done
-curl -fsS http://127.0.0.1:8000/api/health && echo " api ok"
+health_url=http://127.0.0.1:8000/api/health
+health_started=$SECONDS
+for _ in $(seq 20); do curl -fsS --max-time 2 "$health_url" >/dev/null 2>&1 && break; sleep 1; done
+health=$(curl -fsS --max-time 2 "$health_url")
+echo "$health api ok"
+
+freshness_status() {
+  .venv/bin/python -c 'import json, sys; print(json.load(sys.stdin)["models"]["freshness"])' <<<"$1"
+}
+readiness=$(freshness_status "$health" 2>/dev/null || true)
+while [ "$readiness" = "loading" ] && (( SECONDS - health_started < 120 )); do
+  sleep 1
+  remaining=$((120 - (SECONDS - health_started)))
+  (( remaining > 0 )) || break
+  if health=$(curl -fsS --max-time "$((remaining < 2 ? remaining : 2))" "$health_url" 2>/dev/null); then
+    readiness=$(freshness_status "$health" 2>/dev/null || true)
+  fi
+done
+if [ "$readiness" != "loaded" ]; then
+  echo "WARNING: Fish freshness model is ${readiness:-unknown}. See docs/demo/runbook.md (Model kesegaran ikan)." >&2
+fi
 systemctl restart krio-emulator
 
 # Caddy is shared with other sites on this VPS: validate before reloading.

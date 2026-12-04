@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Kalibrasi detektor residual memakai model prediksi (issue #62).
 
-Menghasilkan:
-  - services/alerting/anomaly_config.json  parameter yang dipakai pemindai
-  - ml/reports/anomaly_calibration.md      hasil dan dasar pemilihan
+Menghasilkan ml/reports/anomaly_calibration.md, tanpa menerbitkan konfigurasi baru.
 
 Jalankan dari root repo:
     PYTHONPATH=.:services python3 -m ml.scripts.run_calibration_forecast
@@ -12,6 +10,8 @@ from __future__ import annotations
 
 import json
 import sys
+from itertools import pairwise
+from statistics import mean
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +19,8 @@ import pandas as pd
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "services"))
 
+from alerting.residual import CalibrationParams, detect_events  # noqa: E402
+from alerting.rules import KIND_THRESHOLD  # noqa: E402
 from ml.calibration import residual_forecast as calibration  # noqa: E402
 from ml.eda.dataset_b import load_anomaly_windows, load_nab_series  # noqa: E402
 from ml.forecast import train  # noqa: E402
@@ -121,6 +123,41 @@ HEADER = [
 ]
 
 
+def leave_one_window_out(series, windows, model):
+    """Hold out one contiguous time block, with one labeled window and its background."""
+    windows = sorted(windows, key=lambda window: window.start)
+    cuts = [left.end + (right.start - left.end) / 2 for left, right in pairwise(windows)]
+    blocks = []
+    for i in range(len(windows)):
+        part = series
+        if i:
+            part = part[part["timestamp"] >= cuts[i - 1]]
+        if i < len(cuts):
+            part = part[part["timestamp"] < cuts[i]]
+        blocks.append(calibration.model_residuals(part, model))
+
+    results = []
+    for i, (holdout, test_rows) in enumerate(zip(windows, blocks)):
+        training = [block for j, block in enumerate(blocks) if j != i]
+        training_windows = [window for j, window in enumerate(windows) if j != i]
+        samples = pd.concat(training, ignore_index=True)
+        sigma = calibration.sigma_outside_windows(samples, training_windows)
+        chosen = calibration.choose(calibration.evaluate_grid(samples, training_windows, sigma, blocks=training))
+        params = CalibrationParams(
+            sigma_c=sigma, cusum_k=chosen["k_over_sigma"] * sigma,
+            excursion_sigma_multiplier=chosen["multiplier"],
+            door_open_max_minutes=chosen["door_max_minutes"],
+            cooling_failure_min_minutes=chosen["cooling_min_minutes"],
+        )
+        events = detect_events(zip(test_rows["timestamp"], test_rows["residual"]), params)
+        critical = [event for event in events if event.kind == KIND_THRESHOLD]
+        true_positive = sum(holdout.start <= e.detected_at <= holdout.end for e in critical)
+        precision = true_positive / len(critical) if critical else 0.0
+        recall = float(true_positive > 0)
+        results.append((holdout, sigma, chosen, len(critical), true_positive, precision, recall))
+    return results
+
+
 def main() -> int:
     model = ForecastModel(timezone="UTC")
     series = load_nab_series(NAB_DIR / SERIES)
@@ -152,7 +189,11 @@ def main() -> int:
         "cooling_failure_min_minutes": chosen["cooling_min_minutes"],
         "cusum_k_c": round(chosen["k_over_sigma"] * sigma_c, 4),
     }
-    CONFIG_PATH.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    production_config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    folds = leave_one_window_out(series, windows, model)
+    precision_avg = mean(row[5] for row in folds)
+    recall_avg = mean(row[6] for row in folds)
+    precision_status = "di bawah" if precision_avg < 0.8 else "mencapai"
 
     ks = {}
     for row in outcome[version][1]:
@@ -202,6 +243,31 @@ def main() -> int:
             + [row_cells(f"`{name}`, terpilih", o[0], o[3]) for name, o in outcome.items()],
         ),
         "",
+        "## Validasi leave-one-window-out",
+        "",
+        "Empat blok waktu dipisahkan di tengah jarak antara window berlabel. Setiap giliran memilih "
+        "parameter dan σ dari tiga blok lalu menilai satu blok tersisa dengan latar normalnya. "
+        "Alarm dihitung tepat pada waktu terbitnya. Precision adalah alarm kritis di dalam window "
+        "dibagi seluruh alarm kritis, dengan nilai 0 bila tidak ada alarm. Recall adalah proporsi "
+        "window uji dengan minimal satu alarm di dalam label. Rata-rata diberikan per fold.",
+        "",
+        *table(
+            ["Window uji (UTC)", "σ latih", "Pengali", "Pintu <", "Gagal ≥", "k/σ", "Alarm kritis",
+             "Di dalam label", "Precision", "Recall"],
+            [[f"{window.start} – {window.end}", f"{sigma:.3f}", picked["multiplier"],
+              picked["door_max_minutes"], picked["cooling_min_minutes"], picked["k_over_sigma"], count,
+              inside, f"{precision:.3f}", f"{recall:.3f}"]
+             for window, sigma, picked, count, inside, precision, recall in folds]
+            + [["**Rata-rata**", "", "", "", "", "", "", "", f"**{precision_avg:.3f}**", f"**{recall_avg:.3f}**"]],
+        ),
+        "",
+        f"**Precision {precision_avg:.3f} {precision_status} target 0,8. Recall {recall_avg:.3f}.** "
+        "Hanya ada empat window pada satu seri NAB. Hasil ini belum mengukur kinerja pada boks ikan di lapangan.",
+        "",
+        f"Konfigurasi produksi tetap {production_config['excursion_sigma_multiplier']}σ, "
+        f"pintu <{production_config['door_open_max_minutes']:g} menit, "
+        f"gagal ≥{production_config['cooling_failure_min_minutes']:g} menit, k={production_config['cusum_k_c']} °C.",
+        "",
         "## Grid model prediksi",
         "",
         *table(HEADER, [row_cells(f"`{version}`", outcome[version][0], r) for r in outcome[version][1]]),
@@ -239,8 +305,8 @@ def main() -> int:
         "ragam itu. NAB hanya dipakai memilih parameter tanpa satuan, dengan σ NAB sendiri.",
         "- Pada NAB, residual model menghasilkan alarm di luar window lebih banyak daripada residual "
         "persistence (lihat tabel perbandingan). Residual model tetap dipakai sesuai PRD §12.3.",
-        "- Parameter dipilih dan dinilai pada seri yang sama dengan hanya "
-        f"{len(windows)} window, tanpa data uji terpisah. Window berdurasi panjang, sehingga recall mudah tercapai.",
+        "- Perbandingan eksplorasi dan grid di atas masih memakai seri penuh. Nilai validasi memakai "
+        "empat blok uji bergiliran. Window yang panjang dapat mempermudah pencapaian recall.",
         "- `ambient_temperature_system_failure.csv` tidak dipakai: interval 60 menit lebih panjang daripada "
         "durasi yang dikalibrasi.",
         "- Batas bawah σ dari derau sensor adalah tambahan di luar rumus PRD §12.3, disetujui karena σ "
@@ -249,7 +315,7 @@ def main() -> int:
         "",
     ]
     REPORT_PATH.write_text("\n".join(lines), encoding="utf-8")
-    print(json.dumps(config))
+    print(f"Leave-one-window-out: precision={precision_avg:.3f}, recall={recall_avg:.3f}")
     for name, (sigma, _, default, best) in outcome.items():
         print(name, round(sigma, 3), "prd", default, "\n   best", best)
     return 0

@@ -16,7 +16,7 @@ from services.emulator.payload import MAX_PAYLOAD_BYTES, SCHEMA
 
 from .db import transaction
 from .packet_loss import missing_packets
-from .simulation import SOURCE_HEADER, SOURCE_SIMULATION, is_simulated
+from .simulation import SOURCE_HEADER, SOURCE_SIMULATION, is_simulated, time_scale
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -79,20 +79,20 @@ def store_reading(data: Telemetry, simulated: bool = False) -> bool:
         cur.execute(
             """
             INSERT INTO readings
-                (device_id, ts, shipment_id, seq, temp_c, rh_pct, batt_v, rssi, lat, lon, buffered, sample_count, simulated)
+                (device_id, ts, shipment_id, seq, temp_c, rh_pct, batt_v, rssi, lat, lon, buffered, sample_count, simulated, time_scale)
             VALUES (%s, %s, (
                 SELECT id FROM shipments
                 WHERE tenant_id = %s AND device_id = %s AND started_at <= %s
                     AND (ended_at >= %s OR status = 'active')
                 ORDER BY started_at DESC LIMIT 1
-            ), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (device_id, ts) DO NOTHING
             """,
             (
                 device["id"], data.ts, device["tenant_id"], device["id"], data.ts, data.ts,
                 data.seq, data.temp_c, data.rh_pct, data.batt_v, data.rssi,
                 data.gps.lat if data.gps else None, data.gps.lon if data.gps else None,
-                data.buffered, data.sample_count, simulated,
+                data.buffered, data.sample_count, simulated, time_scale(data.device_id) if simulated else 1.0,
             ),
         )
         inserted = cur.rowcount == 1
@@ -148,7 +148,7 @@ async def ingest(
     expected = device_key(os.environ["KRIO_DEVICE_SECRET"], data.device_id)
     if not hmac.compare_digest(key.encode(), expected.encode()):
         raise HTTPException(401, "Invalid device key")
-    active_simulation = is_simulated(data.device_id)
+    active_simulation = await run_in_threadpool(is_simulated, data.device_id)
     from_simulator = request.headers.get(SOURCE_HEADER) == SOURCE_SIMULATION
     if active_simulation and not from_simulator:
         # A dashboard simulation owns this device for now; see simulation.SOURCE_HEADER.

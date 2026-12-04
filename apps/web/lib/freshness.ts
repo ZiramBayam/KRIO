@@ -1,15 +1,8 @@
 import { ApiError, type QualityCheck, type ShelfLife } from "./api";
 
-export type FreshnessMode = "three" | "binary";
 export type FreshnessTone = "safe" | "warning" | "critical" | "neutral";
 
-/**
- * Mode tampilan klasifikasi visual:
- * - "three": sangat_segar, segar, tidak_segar
- * - "binary": segar, tidak_segar (mis. saat cv-eye-v4 diaktifkan di server)
- * Ubah di satu tempat ini bila keluaran model berubah.
- */
-export const FRESHNESS_MODE: FreshnessMode = "three";
+export const FRESHNESS_MODE = "binary";
 
 export const DISCREPANCY = {
   visualBadMinRemainingPct: 75,
@@ -17,7 +10,7 @@ export const DISCREPANCY = {
 } as const;
 
 export type FreshnessDescription = {
-  mode: "off" | FreshnessMode;
+  mode: "off" | typeof FRESHNESS_MODE;
   label: string;
   tone: FreshnessTone;
   confidencePct: number | null;
@@ -40,7 +33,6 @@ export type DiscrepancyNotice = {
 
 export function describeFreshness(
   check: QualityCheck,
-  modeOverride: FreshnessMode = FRESHNESS_MODE,
 ): FreshnessDescription {
   if (!check.freshness_class) {
     return {
@@ -61,7 +53,7 @@ export function describeFreshness(
 
   if (normalized === "tidak_segar") {
     return {
-      mode: modeOverride,
+      mode: FRESHNESS_MODE,
       label: "Tidak segar",
       tone: "critical",
       confidencePct,
@@ -69,19 +61,9 @@ export function describeFreshness(
     };
   }
 
-  if (normalized === "sangat_segar") {
+  if (normalized === "segar" || normalized === "sangat_segar") {
     return {
-      mode: modeOverride,
-      label: modeOverride === "binary" ? "Segar" : "Sangat segar",
-      tone: "safe",
-      confidencePct,
-      low,
-    };
-  }
-
-  if (normalized === "segar") {
-    return {
-      mode: modeOverride,
+      mode: FRESHNESS_MODE,
       label: "Segar",
       tone: "safe",
       confidencePct,
@@ -90,34 +72,32 @@ export function describeFreshness(
   }
 
   return {
-    mode: modeOverride,
-    label: check.freshness_class,
+    mode: FRESHNESS_MODE,
+    label: "Belum diketahui",
     tone: "neutral",
     confidencePct,
     low,
   };
 }
 
-function classRank(freshnessClass: string | null, mode: FreshnessMode): number | null {
+function classRank(freshnessClass: string | null): number | null {
   if (!freshnessClass) return null;
   const normalized = freshnessClass.toLowerCase();
   if (normalized === "tidak_segar") return 0;
-  if (normalized === "segar") return 1;
-  if (normalized === "sangat_segar") return mode === "binary" ? 1 : 2;
+  if (normalized === "segar" || normalized === "sangat_segar") return 1;
   return null;
 }
 
 export function compareFreshness(
   before: QualityCheck,
   after: QualityCheck,
-  modeOverride: FreshnessMode = FRESHNESS_MODE,
 ): FreshnessComparison | null {
-  const beforeDesc = describeFreshness(before, modeOverride);
-  const afterDesc = describeFreshness(after, modeOverride);
+  const beforeDesc = describeFreshness(before);
+  const afterDesc = describeFreshness(after);
   if (beforeDesc.mode === "off" || afterDesc.mode === "off") return null;
 
-  const beforeRank = classRank(before.freshness_class, modeOverride);
-  const afterRank = classRank(after.freshness_class, modeOverride);
+  const beforeRank = classRank(before.freshness_class);
+  const afterRank = classRank(after.freshness_class);
 
   if (beforeRank === null || afterRank === null) {
     return {
@@ -133,11 +113,8 @@ export function compareFreshness(
     return {
       beforeLabel: beforeDesc.label,
       afterLabel: afterDesc.label,
-      tone: afterRank === 0 ? "critical" : "warning",
-      summary:
-        afterRank === 0
-          ? "Kondisi visual memburuk menjadi tidak segar saat tiba."
-          : "Kondisi visual sedikit menurun dibanding sebelum pengiriman.",
+      tone: "critical",
+      summary: "Kondisi visual memburuk menjadi tidak segar saat tiba.",
     };
   }
 
@@ -164,10 +141,9 @@ export function compareFreshness(
 export function checkDiscrepancy(
   after: QualityCheck | undefined,
   shelfLife: ShelfLife | null | undefined,
-  modeOverride: FreshnessMode = FRESHNESS_MODE,
 ): DiscrepancyNotice | null {
   if (!after) return null;
-  const desc = describeFreshness(after, modeOverride);
+  const desc = describeFreshness(after);
   if (desc.mode === "off") return null;
 
   if (desc.low) {

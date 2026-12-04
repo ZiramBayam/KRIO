@@ -136,13 +136,16 @@ Sumbernya output kernel Kaggle `anthonysaputra/krio-final-model-v4`.
 sudo install -d -o krio -g krio -m 700 /var/lib/krio/models
 sudo install -o krio -g krio -m 600 cv-eye-v4.onnx /var/lib/krio/models/
 sudo systemctl restart krio-api
-sudo journalctl -u krio-api -n 50 --no-pager | grep -i freshness   # kosong berarti model termuat
+curl -fsS http://127.0.0.1:8000/api/health
+sudo journalctl -u krio-api -n 50 --no-pager | grep -i freshness
 ```
 
 API hanya memakai berkas yang SHA-256-nya sama dengan
-`ml/models/cv/final/cv-eye-v4.json`. Jika berkas tidak ada atau tidak cocok,
-foto tetap disimpan tanpa klasifikasi dan log mencatat alasannya. Model dimuat
-sekali saat API mulai, jadi restart `krio-api` setelah mengganti berkas.
+`ml/models/cv/metadata.json`. Cek nilai `models.freshness` dari respons
+`/api/health`. Nilai `loading` berarti proses memuat model masih berjalan,
+`loaded` berarti siap mengklasifikasikan foto, dan `unavailable` berarti foto
+tetap disimpan tanpa klasifikasi. Log mencatat alasan ketika model gagal dimuat.
+Restart `krio-api` setelah mengganti berkas.
 
 ## Laporan, Foto, dan Email
 
@@ -156,3 +159,18 @@ diperlukan `KRIO_SMTP_USERNAME` serta `KRIO_SMTP_PASSWORD` di
 `/etc/krio/krio.env`. Port 587 menggunakan STARTTLS. Port 465 menggunakan
 TLS langsung. Tetapkan `KRIO_DASHBOARD_URL` ke URL dashboard dan jalankan
 `sudo systemctl restart krio-api` setelah konfigurasi berubah.
+
+### Pencarian lokasi pengiriman
+
+Pencarian dan penamaan titik peta memakai layanan publik Nominatim. Isi
+`KRIO_GEOCODE_CONTACT` dengan kontak pengelola aplikasi untuk User-Agent.
+Kirim hanya nama lokasi umum. Kebijakan layanan membatasi seluruh aplikasi
+ke satu permintaan hulu per detik dan mengizinkan pencarian yang dimulai
+pengguna lewat tombol cari. Lihat [kebijakan Nominatim](https://operations.osmfoundation.org/policies/nominatim/).
+
+Cache 24 jam dan batas 10 permintaan per pengguna per menit berada di memori
+setiap worker. Batas satu permintaan hulu per detik dibagi oleh worker melalui
+advisory lock PostgreSQL. Respons 429 berarti pencarian bisa dicoba kembali.
+Untuk skala produksi, gunakan geocoder sendiri seperti Photon atau Pelias.
+`KRIO_GEOCODE_BASE_URL` memungkinkan penggantian ke instance atau proksi
+yang menyediakan kontrak pencarian dan penamaan titik Nominatim.

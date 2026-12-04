@@ -63,6 +63,9 @@ class BoxThermalModel:
     event_start_s: float = 600.0
     door_period_s: float = 1_800.0   # pintu dibuka tiap 30 menit pada mode door-open
     rng: random.Random = field(default_factory=random.Random)
+    failure_ambient_c: float = 25.0
+    failure_tau_s: float | None = None
+    _failure_temp_c: float | None = field(init=False, default=None)
     state: ThermalState = field(init=False)
 
     def __post_init__(self) -> None:
@@ -99,6 +102,17 @@ class BoxThermalModel:
         p = self.params
         s = self.state
         q_event = self._apply_events(t_s)
+        if self.mode == "excursion" and self.failure_tau_s is not None:
+            if s.compressor_ok:
+                # The dashboard demo starts with a loaded box held at its setpoint.
+                s.temp_c = p.setpoint_c
+                return s.temp_c
+            if self._failure_temp_c is None:
+                self._failure_temp_c = s.temp_c
+            elapsed = t_s - self.event_start_s
+            ambient = self.failure_ambient_c
+            s.temp_c = ambient - (ambient - self._failure_temp_c) * math.exp(-elapsed / self.failure_tau_s)
+            return s.temp_c
 
         # Integrasi Euler; dt kecil relatif terhadap konstanta waktu boks.
         remaining = dt_s

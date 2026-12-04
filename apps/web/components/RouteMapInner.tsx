@@ -14,9 +14,9 @@ export type RoutePinMode = "origin" | "destination";
 export interface RouteMapInnerProps {
   originPoint: GeoPoint | null;
   destinationPoint: GeoPoint | null;
-  activeMode: RoutePinMode;
-  fitToken: number;
-  onPickPoint: (mode: RoutePinMode, point: GeoPoint) => void;
+  activeMode?: RoutePinMode;
+  fitToken?: number;
+  onPickPoint?: (mode: RoutePinMode, point: GeoPoint) => void;
 }
 
 function buildRoutePinIcon(kind: RoutePinMode, active: boolean): L.DivIcon {
@@ -97,8 +97,8 @@ function RouteMapController({
 export default function RouteMapInner({
   originPoint,
   destinationPoint,
-  activeMode,
-  fitToken,
+  activeMode = "origin",
+  fitToken = 0,
   onPickPoint,
 }: RouteMapInnerProps) {
   const originIcon = useMemo(() => buildRoutePinIcon("origin", activeMode === "origin"), [activeMode]);
@@ -140,7 +140,7 @@ export default function RouteMapInner({
         keepBuffer={4}
       />
       <MapZoomGestures draggingEnabled />
-      <MapClickCapture activeMode={activeMode} onPickPoint={onPickPoint} />
+      {onPickPoint && <MapClickCapture activeMode={activeMode} onPickPoint={onPickPoint} />}
       <RouteMapController
         originPoint={originPoint}
         destinationPoint={destinationPoint}
@@ -163,11 +163,11 @@ export default function RouteMapInner({
         <Marker
           position={[originPoint.lat, originPoint.lon]}
           icon={originIcon}
-          draggable
+          draggable={Boolean(onPickPoint)}
           eventHandlers={{
             dragend(e) {
               const ll = (e.target as L.Marker).getLatLng();
-              onPickPoint("origin", { lat: ll.lat, lon: ll.lng });
+              onPickPoint?.("origin", { lat: ll.lat, lon: ll.lng });
             },
           }}
         />
@@ -177,11 +177,11 @@ export default function RouteMapInner({
         <Marker
           position={[destinationPoint.lat, destinationPoint.lon]}
           icon={destIcon}
-          draggable
+          draggable={Boolean(onPickPoint)}
           eventHandlers={{
             dragend(e) {
               const ll = (e.target as L.Marker).getLatLng();
-              onPickPoint("destination", { lat: ll.lat, lon: ll.lng });
+              onPickPoint?.("destination", { lat: ll.lat, lon: ll.lng });
             },
           }}
         />

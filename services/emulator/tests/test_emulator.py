@@ -6,6 +6,7 @@ Jalankan dari akar repositori:
 """
 from __future__ import annotations
 
+import math
 import random
 import unittest
 from datetime import datetime, timezone
@@ -50,6 +51,17 @@ class ThermalModelTest(unittest.TestCase):
             25 <= minute_10c - minute_4c <= 40,
             f"kenaikan 4 °C ke 10 °C seharusnya ~30 menit, terukur {minute_10c - minute_4c:.0f} menit",
         )
+
+    def test_dashboard_failure_warms_exponentially(self):
+        model = BoxThermalModel(mode="excursion", failure_ambient_c=25, failure_tau_s=330 * 60)
+        for elapsed in range(0, 600, 30):
+            model.step(elapsed, 30)
+        at_failure = model.state.temp_c
+        self.assertAlmostEqual(model.step(600, 30), at_failure)
+        thirty_minutes = model.step(600 + 30 * 60, 30)
+        self.assertAlmostEqual(thirty_minutes, 25 - (25 - at_failure) * math.exp(-30 / 330))
+        self.assertAlmostEqual(thirty_minutes, 4.0, delta=0.5)
+        self.assertLess(model.step(3600, 30), 6.0)
 
     def test_mode_door_open_melonjak_lalu_pulih(self):
         series = trace("door-open", minutes=40)

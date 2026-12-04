@@ -1,11 +1,13 @@
 """Tenant-scoped device, reading, alert and shipment views."""
 
+from base64 import b64decode, urlsafe_b64encode
+from binascii import Error as Base64Error
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 
 from services.alerting.rules import offline_after
 
@@ -149,19 +151,31 @@ class ReadingBucket(BaseModel):
     temp_c: float
     count: int
     buffered: bool
+    simulated: bool
+
+
+Bucket = Literal["10s", "1m", "5m", "1h"]
+BUCKET_SECONDS = {"10s": 10, "1m": 60, "5m": 300, "1h": 3600}
+READING_BUCKET_QUERY = """
+SELECT date_bin(make_interval(secs => %s), r.ts, TIMESTAMPTZ 'epoch') AS ts,
+       sum(r.temp_c::double precision * r.sample_count) / sum(r.sample_count) AS temp_c,
+       sum(r.sample_count) AS count, bool_or(r.buffered) AS buffered, bool_or(r.simulated) AS simulated
+FROM readings r
+WHERE r.device_id = %s AND r.ts BETWEEN %s AND %s
+GROUP BY 1 ORDER BY 1
+"""
 
 
 @router.get("/readings")
 def readings(
     device_id: UUID, user: Authenticated,
     from_at: AwareDatetime | None = Query(default=None, alias="from"),
-    to: AwareDatetime | None = None, bucket: Literal["10s", "1m", "5m", "1h"] = "5m",
+    to: AwareDatetime | None = None, bucket: Bucket = "5m",
 ) -> list[ReadingBucket]:
     end = to or datetime.now(timezone.utc)
     start = from_at or end - timedelta(hours=24)
     if not timedelta(0) < end - start <= timedelta(days=7):
         raise HTTPException(400, "Reading range must be positive and at most 7 days")
-    interval = {"10s": 10, "1m": 60, "5m": 300, "1h": 3600}[bucket]
     with transaction() as cur:
         cur.execute(
             "SELECT 1 FROM devices WHERE id = %s AND tenant_id = %s",
@@ -169,17 +183,7 @@ def readings(
         )
         if not cur.fetchone():
             raise HTTPException(404, "Device not found")
-        cur.execute(
-            """
-            SELECT to_timestamp(floor(extract(epoch FROM r.ts) / %s::int) * %s::int) AS ts,
-                   sum(r.temp_c::double precision * r.sample_count) / sum(r.sample_count) AS temp_c,
-                   sum(r.sample_count) AS count, bool_or(r.buffered) AS buffered
-            FROM readings r JOIN devices d ON d.id = r.device_id
-            WHERE d.id = %s AND d.tenant_id = %s AND r.ts >= %s AND r.ts <= %s
-            GROUP BY 1 ORDER BY 1
-            """,
-            (interval, interval, str(device_id), str(user.tenant_id), start, end),
-        )
+        cur.execute(READING_BUCKET_QUERY, (BUCKET_SECONDS[bucket], str(device_id), start, end))
         return cur.fetchall()
 
 
@@ -194,11 +198,17 @@ class Alert(BaseModel):
     predicted_for: datetime | None
     resolved_at: datetime | None
     acked_by: UUID | None
+    simulated: bool
 
 
-ALERT_COLUMNS = (
-    "id, device_id, shipment_id, kind, severity, message, raised_at, predicted_for, resolved_at, acked_by"
-)
+ALERT_COLUMNS = """
+a.id, a.device_id, a.shipment_id, a.kind, a.severity, a.message, a.raised_at, a.predicted_for,
+a.resolved_at, a.acked_by, EXISTS (
+    SELECT 1 FROM readings r
+    WHERE r.device_id = a.device_id AND r.simulated
+      AND r.ts BETWEEN a.raised_at - interval '15 minutes' AND a.raised_at + interval '1 minute'
+) AS simulated
+"""
 
 
 @router.get("/alerts")
@@ -210,7 +220,7 @@ def alerts(user: Authenticated, status: Literal["active", "resolved", "all"] = "
     }[status]
     with transaction() as cur:
         cur.execute(
-            f"SELECT {ALERT_COLUMNS} FROM alerts WHERE tenant_id = %s"
+            f"SELECT {ALERT_COLUMNS} FROM alerts a WHERE tenant_id = %s"
             f"{condition} ORDER BY raised_at DESC, id LIMIT 200",
             (str(user.tenant_id),),
         )
@@ -222,7 +232,7 @@ def acknowledge(alert_id: UUID, user: Writer) -> Alert:
     with transaction() as cur:
         cur.execute(
             f"""
-            UPDATE alerts SET acked_by = coalesce(acked_by, %s), resolved_at = coalesce(resolved_at, now())
+            UPDATE alerts a SET acked_by = coalesce(acked_by, %s), resolved_at = coalesce(resolved_at, now())
             WHERE id = %s AND tenant_id = %s
             RETURNING {ALERT_COLUMNS}
             """,
@@ -234,7 +244,15 @@ def acknowledge(alert_id: UUID, user: Writer) -> Alert:
     return row
 
 
-class Shipment(BaseModel):
+class ShipmentRoute(BaseModel):
+    origin_lat: float | None = Field(default=None, ge=-90, le=90)
+    origin_lon: float | None = Field(default=None, ge=-180, le=180)
+    destination_lat: float | None = Field(default=None, ge=-90, le=90)
+    destination_lon: float | None = Field(default=None, ge=-180, le=180)
+    route_distance_km: float | None = Field(default=None, ge=0, le=20_000)
+
+
+class Shipment(ShipmentRoute):
     id: UUID
     device_id: UUID
     device_label: str
@@ -252,7 +270,8 @@ class Shipment(BaseModel):
 
 SHIPMENTS_QUERY = """
 SELECT s.id, s.device_id, d.label AS device_label, s.product_id, p.name AS product_name,
-       s.origin, s.destination, s.handler_name, s.status, s.started_at, s.ended_at, p.temp_min_c, p.temp_max_c
+       s.origin, s.destination, s.handler_name, s.status, s.started_at, s.ended_at, p.temp_min_c, p.temp_max_c,
+       s.origin_lat, s.origin_lon, s.destination_lat, s.destination_lon, s.route_distance_km
 FROM shipments s
 JOIN devices d ON d.id = s.device_id AND d.tenant_id = s.tenant_id
 JOIN products p ON p.id = s.product_id AND p.tenant_id = s.tenant_id
@@ -275,3 +294,61 @@ def shipment(shipment_id: UUID, user: Authenticated) -> Shipment:
     if not row:
         raise HTTPException(404, "Shipment not found")
     return row
+
+
+
+class ShipmentReadingsPage(BaseModel):
+    items: list[ReadingBucket]
+    next_cursor: str | None
+
+
+def _after_bucket(cursor: str, interval: int) -> datetime:
+    try:
+        raw = b64decode(cursor, altchars=b"-_", validate=True)
+        epoch = int(raw)
+        if raw != str(epoch).encode() or epoch % interval:
+            raise ValueError
+        return datetime.fromtimestamp(epoch + interval, tz=timezone.utc)
+    except (Base64Error, ValueError, OverflowError, OSError) as exc:
+        raise HTTPException(422, "Invalid readings cursor") from exc
+
+
+@router.get("/shipments/{shipment_id}/readings")
+def shipment_readings(
+    shipment_id: UUID, user: Authenticated,
+    from_at: AwareDatetime | None = Query(default=None, alias="from"),
+    to: AwareDatetime | None = None, bucket: Bucket = "5m",
+    cursor: str | None = Query(default=None, max_length=32),
+    limit: int = Query(default=2000, ge=1, le=5000),
+) -> ShipmentReadingsPage:
+    """Read up to 31 days of aggregated temperatures within the shipment window."""
+    interval = BUCKET_SECONDS[bucket]
+    after = _after_bucket(cursor, interval) if cursor is not None else None
+    maximum_range = timedelta(days=31)
+    with transaction() as cur:
+        cur.execute(
+            "SELECT device_id, started_at, ended_at FROM shipments WHERE tenant_id = %s AND id = %s",
+            (str(user.tenant_id), str(shipment_id)),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404, "Shipment not found")
+        if from_at is not None and to is not None and not timedelta(0) <= to - from_at <= maximum_range:
+            raise HTTPException(422, "Reading range must be ordered and at most 31 days")
+        start = max(row["started_at"], from_at) if from_at is not None else row["started_at"]
+        end = row["ended_at"] or datetime.now(timezone.utc)
+        if to is not None:
+            end = min(end, to)
+        if end - start > maximum_range:
+            raise HTTPException(422, "Reading range must be at most 31 days")
+        if after is not None:
+            start = max(start, after)
+        if end < start:
+            return ShipmentReadingsPage(items=[], next_cursor=None)
+        cur.execute(READING_BUCKET_QUERY + " LIMIT %s", (interval, row["device_id"], start, end, limit + 1))
+        rows = cur.fetchall()
+    items = rows[:limit]
+    next_cursor = None
+    if len(rows) > limit:
+        next_cursor = urlsafe_b64encode(str(int(items[-1]["ts"].timestamp())).encode()).decode()
+    return ShipmentReadingsPage(items=items, next_cursor=next_cursor)

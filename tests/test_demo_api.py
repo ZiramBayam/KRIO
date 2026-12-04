@@ -91,7 +91,9 @@ def device_headers(code):
 
 
 def test_health_auth_and_tenant_isolation(client):
-    assert client.get("/api/health").json() == {"status": "ok"}
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["models"]["freshness"] in ("loading", "loaded", "unavailable")
     assert client.get("/api/auth/me").status_code == 401
     assert login(client, password="invalid").status_code == 401
     auth = headers(client)
@@ -814,19 +816,31 @@ def test_freshness_model_loads_only_the_file_named_by_the_model_card(client, tmp
     monkeypatch.setattr(onnxruntime, "InferenceSession", FakeSession)
 
     def load():
-        quality.freshness_model.cache_clear()
+        quality._load_freshness_model.cache_clear()
         return quality.freshness_model()
 
+    # Health is observational, even while startup is still loading.
+    monkeypatch.setattr(quality, "FRESHNESS_STATE", "loading", raising=False)
+    details = {"model_version": "cv-eye-v4", "model_file": onnx.name, "status": "dipakai"}
+
+    def forbidden_load():
+        pytest.fail("Health must not load the model")
+    with monkeypatch.context() as check:
+        check.setattr(quality, "freshness_model", forbidden_load)
+        assert client.get("/api/health").json() == {"status": "ok", "models": {"freshness": "loading"}}
+
     try:
+        card.write_text(json.dumps({**details, "onnx_sha256": "0" * 64}))
         assert load() is None  # file missing: photos are stored without a class
+        assert client.get("/api/health").json()["models"]["freshness"] == "unavailable"
         onnx.parent.mkdir()
         onnx.write_bytes(b"model bytes")
-        card.write_text(json.dumps({"model_version": "cv-eye-v4", "onnx_sha256": "0" * 64}))
         assert load() is None  # hash differs from the card
-        card.write_text(json.dumps({"model_version": "cv-eye-v4",
-                                    "onnx_sha256": hashlib.sha256(b"model bytes").hexdigest()}))
+        assert client.get("/api/health").json()["models"]["freshness"] == "unavailable"
+        card.write_text(json.dumps({**details, "onnx_sha256": hashlib.sha256(b"model bytes").hexdigest()}))
         model = load()
         assert model is not None and model.session.path == str(onnx)
+        assert client.get("/api/health").json() == {"status": "ok", "models": {"freshness": "loaded"}}
 
         stream = BytesIO()
         Image.new("RGB", (64, 64), "gray").save(stream, "PNG")
@@ -840,7 +854,7 @@ def test_freshness_model_loads_only_the_file_named_by_the_model_card(client, tmp
         assert (body["freshness_class"], body["confidence"], body["low_confidence"], body["model_version"]) == (
             "tidak_segar", 0.9, False, "cv-eye-v4")
     finally:
-        quality.freshness_model.cache_clear()
+        quality._load_freshness_model.cache_clear()
 
 
 def test_backlog_api_error_shape(client):

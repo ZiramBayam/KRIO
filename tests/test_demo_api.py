@@ -1227,3 +1227,143 @@ def test_geocode_auth_cache_rate_limits_and_failure(client, database, monkeypatc
     timestamp[0] += 24 * 60 * 60
     assert client.get(search, params={"q": "Jakarta"}, headers=auth).status_code == 200
     assert len(queries) == 4
+
+
+def test_compliance_pdf_sections_and_invalidation(client, database, tmp_path, monkeypatch):
+    from io import BytesIO
+
+    from PIL import Image
+    from pypdf import PdfReader
+
+    from services.api import quality
+
+    monkeypatch.setenv("KRIO_DATA_DIR", str(tmp_path))
+    auth = headers(client)
+    viewer = headers(client, "viewer@demo.com")
+    other = headers(client, "other@test.local")
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-PDF", "label": "Boks laporan", "link_type": "cellular",
+    }).json()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    shipment = client.post("/api/shipments", headers=auth, json={
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Gudang & es", "destination": "Pasar", "handler_name": "Pak Joko",
+        "started_at": (now - timedelta(minutes=30)).isoformat(), "route_distance_km": 90,
+    }).json()
+    detail = f"/api/shipments/{shipment['id']}"
+    report_url = detail + "/report"
+    for seq, minutes, temp in ((1, 30, 2), (2, 25, 5), (4, 5, 3)):
+        payload = build_payload(DeviceConfig(device["device_id"]), now - timedelta(minutes=minutes), seq, temp)
+        assert client.post("/api/ingest", json=payload, headers=device_headers(device["device_id"])).status_code == 201
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE readings SET buffered = true WHERE device_id = %s AND seq = 2", (device["id"],))
+        cur.execute("UPDATE readings SET simulated = true WHERE device_id = %s AND seq = 4", (device["id"],))
+        issued = now - timedelta(minutes=5)
+        cur.execute("""
+            INSERT INTO forecasts (device_id, issued_at, horizon_min, target_ts, predicted_c, model_version)
+            VALUES (%s, %s, 60, %s, 3.5, 'internal-model')
+            """, (device["id"], issued, issued + timedelta(hours=1)))
+        cur.execute("""
+            INSERT INTO alerts (tenant_id, device_id, shipment_id, kind, severity, raised_at,
+                                resolved_at, acked_by, message, email_pending_at)
+            SELECT u.tenant_id, %s::uuid, %s::uuid, 'PREDICTED_EXCURSION', 'warning', %s, %s, u.id, 'internal-model', NULL::timestamptz
+            FROM users u WHERE u.email = 'admin@demo.com'
+            UNION ALL
+            SELECT u.tenant_id, %s::uuid, %s::uuid, 'KEGAGALAN_PENDINGIN', 'critical', %s, NULL, NULL,
+                   'kegagalan pendingin terduga internal-model', NULL
+            FROM users u WHERE u.email = 'admin@demo.com'
+            """, (device["id"], shipment["id"], now, now, device["id"], shipment["id"], now))
+
+    def photo_bytes(color):
+        stream = BytesIO()
+        Image.new("RGB", (720, 500), color).save(stream, "PNG")
+        return stream.getvalue()
+
+    monkeypatch.setattr(quality, "freshness_model", lambda: None)
+    before = client.post(detail + "/quality-checks", headers={**auth, "Content-Type": "image/png"},
+                         content=photo_bytes("blue"))
+    assert before.status_code == 201
+    token = client.post(detail + "/photo-links", headers=auth).json()["token"]
+    assert client.post(f"/api/public/photo-links/{token}/upload", headers={"Content-Type": "image/png"},
+                       content=photo_bytes("green")).status_code == 204
+    with database, database.cursor() as cur:
+        cur.execute("""
+            UPDATE fish_quality_checks SET freshness_class = 'tidak_segar', confidence = 0.93,
+                model_version = 'internal-model', low_confidence = false
+            WHERE shipment_id = %s AND stage = 'after'
+            """, (shipment["id"],))
+
+    assert client.get(report_url, headers=other).status_code == 404
+    first = client.get(report_url, headers=viewer)
+    assert first.status_code == 200, first.text
+    assert f"krio-{shipment['id']}-sementara.pdf" in first.headers["content-disposition"]
+    pdf = PdfReader(BytesIO(first.content))
+    body = " ".join(" ".join(page.extract_text() for page in pdf.pages).split())
+    for expected in (
+        "Laporan Compliance KRIO", "(Sementara, pengiriman masih berjalan)", "Boks laporan (KRIO-PDF, Seluler)",
+        "Pak Joko", "Gudang & es", "Pasar (90 km)", "Masih berjalan", "WIB", "Ringkasan Suhu",
+        "Rata-rata", "MKT", "Durasi total", "Jumlah pembacaan", "Durasi di luar rentang", "Paket hilang",
+        "Data hasil sinkronisasi", "Tidak ada data", "Waktu (UTC)", "Pelanggaran Ambang Suhu",
+        "Daftar Kejadian", "Suhu diperkirakan melewati batas", "Pendingin diduga bermasalah", "admin@demo.com",
+        "Umur Simpan", "belum dikalibrasi lokal", "Pemeriksaan Visual", "Tautan sopir",
+        "Penilaian visual tidak aktif", "Tidak segar", "93%", "belum divalidasi uji organoleptik",
+        "Hasil visual tidak sejalan", "Laporan ini memuat pembacaan simulasi",
+    ):
+        assert expected in body, expected
+    assert "internal-model" not in body
+    assert "Jumlah pembacaan 3" in body
+    assert "Data hasil sinkronisasi 33.3%" in body
+    assert "Proyeksi 60 menit" in body
+    images = [img for page in pdf.pages for img in page.images]
+    assert len(images) == 2
+    assert all(max(img.image.size) == 600 for img in images)
+
+    # An active report can reuse a recent result after observations change.
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE readings SET simulated = false WHERE device_id = %s", (device["id"],))
+    assert client.get(report_url, headers=auth).content == first.content
+    assert client.patch(detail, headers=auth, json={"status": "completed"}).status_code == 200
+    final = client.get(report_url, headers=auth)
+    assert f"krio-{shipment['id']}.pdf" in final.headers["content-disposition"]
+    assert final.content != first.content
+    final_body = "\n".join(page.extract_text() for page in PdfReader(BytesIO(final.content)).pages)
+    assert "Masih berjalan" not in final_body
+    assert "Laporan ini memuat pembacaan simulasi" not in final_body
+    assert client.get(report_url, headers=auth).content == final.content
+
+    # Old rows without a fingerprint are refreshed even if the file still exists.
+    with database, database.cursor() as cur:
+        cur.execute("UPDATE reports SET fingerprint = NULL WHERE shipment_id = %s", (shipment["id"],))
+    assert client.get(report_url, headers=auth).status_code == 200
+    with database, database.cursor() as cur:
+        cur.execute("SELECT fingerprint FROM reports WHERE shipment_id = %s ORDER BY generated_at DESC LIMIT 1",
+                    (shipment["id"],))
+        assert len(cur.fetchone()[0]) == 64
+
+    # A missing image should leave a readable record.
+    for path in tmp_path.rglob("*.jpg"):
+        path.unlink()
+    missing = client.get(report_url, headers=auth, params={"force": "true"})
+    missing_body = "\n".join(page.extract_text() for page in PdfReader(BytesIO(missing.content)).pages)
+    assert "Foto tidak ditemukan di penyimpanan" in missing_body
+
+
+def test_pdf_discrepancy_matches_frontend_thresholds():
+    import re
+    from pathlib import Path
+
+    from services.api.discrepancy import (
+        discrepancy_note, visual_bad_min_remaining_pct, visual_good_max_remaining_pct,
+    )
+
+    ts = (Path(__file__).resolve().parents[1] / "apps/web/lib/freshness.ts").read_text()
+    for field, value in (("visualBadMinRemainingPct", visual_bad_min_remaining_pct),
+                         ("visualGoodMaxRemainingPct", visual_good_max_remaining_pct)):
+        assert int(re.search(rf"\b{field}:\s*(\d+)", ts).group(1)) == value
+    assert discrepancy_note(None, True, 95) is None
+    assert discrepancy_note("tidak_segar", True, None).startswith("Hasil visual berkeyakinan rendah")
+    assert discrepancy_note("tidak_segar", False, 75).startswith("Hasil visual tidak sejalan")
+    assert discrepancy_note("tidak_segar", False, 74.99) is None
+    assert discrepancy_note("segar", False, 40) is None
+    assert discrepancy_note("sangat_segar", False, 39.99).startswith("Estimasi suhu")
+    assert discrepancy_note("unknown", False, 39.99) is None

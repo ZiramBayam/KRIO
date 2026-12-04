@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import psycopg2
 from dotenv import load_dotenv
@@ -167,8 +168,13 @@ def internal_error(request: Request, exc: Exception) -> JSONResponse:
     return errors.response(500, "Internal server error")
 
 
+class ModelStatus(BaseModel):
+    freshness: quality.FreshnessState
+
+
 class Health(BaseModel):
-    status: str
+    status: Literal["ok"]
+    models: ModelStatus
 
 
 @app.get("/api/health", response_model=Health, responses={503: {"model": errors.ErrorResponse}})
@@ -178,7 +184,7 @@ def health():
             cur.execute("SELECT 1")
     except psycopg2.Error:
         return errors.response(503, "Database unavailable")
-    return {"status": "ok"}
+    return Health(status="ok", models=ModelStatus(freshness=quality.FRESHNESS_STATE))
 
 
 app.include_router(auth.router, prefix="/api")

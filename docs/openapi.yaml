@@ -2285,10 +2285,14 @@ components:
       properties:
         status:
           type: string
+          const: ok
           title: Status
+        models:
+          $ref: '#/components/schemas/ModelStatus'
       type: object
       required:
       - status
+      - models
       title: Health
     IngestResult:
       properties:
@@ -2316,6 +2320,19 @@ components:
       - email
       - password
       title: Login
+    ModelStatus:
+      properties:
+        freshness:
+          type: string
+          enum:
+          - loading
+          - loaded
+          - unavailable
+          title: Freshness
+      type: object
+      required:
+      - freshness
+      title: ModelStatus
     PacketLoss:
       properties:
         device_id:

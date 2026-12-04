@@ -1,10 +1,10 @@
-"""Inferensi kesegaran dari potongan mata memakai model ONNX (issue #73, F8).
+"""Inferensi ONNX untuk model historis tiga kelas, cv-eye-v1.
 
-Antarmuka untuk backend (#74). Keluaran sesuai kolom `fish_quality_checks`:
+Untuk eksperimen cv-eye-v1 dengan metadata historis di `legacy-v1/`:
 
     from ml.cv.predict import FreshnessModel
 
-    result = FreshnessModel().classify(PIL.Image.open(foto_mata))
+    result = FreshnessModel(allow_unvalidated=True).classify(PIL.Image.open(foto_mata))
 
 Butuh `onnxruntime`. Hasil adalah perkiraan kesegaran berbasis hari
 penyimpanan, belum divalidasi dengan uji organoleptik. Model yang gagal pada
@@ -21,7 +21,7 @@ from PIL import Image
 from ml.cv import preprocess
 from ml.cv.metrics import softmax
 
-MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "cv"
+MODEL_DIR = Path(__file__).resolve().parents[1] / "models" / "cv" / "legacy-v1"
 
 
 ACCEPTED_STATUS = "dipakai"

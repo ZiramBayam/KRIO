@@ -136,13 +136,16 @@ Sumbernya output kernel Kaggle `anthonysaputra/krio-final-model-v4`.
 sudo install -d -o krio -g krio -m 700 /var/lib/krio/models
 sudo install -o krio -g krio -m 600 cv-eye-v4.onnx /var/lib/krio/models/
 sudo systemctl restart krio-api
-sudo journalctl -u krio-api -n 50 --no-pager | grep -i freshness   # kosong berarti model termuat
+curl -fsS http://127.0.0.1:8000/api/health
+sudo journalctl -u krio-api -n 50 --no-pager | grep -i freshness
 ```
 
 API hanya memakai berkas yang SHA-256-nya sama dengan
-`ml/models/cv/final/cv-eye-v4.json`. Jika berkas tidak ada atau tidak cocok,
-foto tetap disimpan tanpa klasifikasi dan log mencatat alasannya. Model dimuat
-sekali saat API mulai, jadi restart `krio-api` setelah mengganti berkas.
+`ml/models/cv/metadata.json`. Cek nilai `models.freshness` dari respons
+`/api/health`. Nilai `loading` berarti proses memuat model masih berjalan,
+`loaded` berarti siap mengklasifikasikan foto, dan `unavailable` berarti foto
+tetap disimpan tanpa klasifikasi. Log mencatat alasan ketika model gagal dimuat.
+Restart `krio-api` setelah mengganti berkas.
 
 ## Laporan, Foto, dan Email
 

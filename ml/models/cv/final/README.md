@@ -1,6 +1,6 @@
 # Model final: cv-eye-v4
 
-**Ini model kesegaran ikan yang dipilih untuk proyek. Ia menggantikan `cv-eye-v3`.** Statusnya: final dan **aktif di layanan** sebagai indikasi dengan batasan (lihat bagian Batasan), bukan penentu keamanan pangan. Layanan memuat berkas ONNX dari `KRIO_FRESHNESS_MODEL` (bawaan `$KRIO_DATA_DIR/models/cv-eye-v4.onnx`) dan hanya memakainya jika SHA-256 berkas sama dengan `cv-eye-v4.json`. Jika berkas tidak ada atau tidak cocok, foto tetap disimpan tanpa klasifikasi.
+**Ini model kesegaran ikan yang dipilih untuk proyek. Ia menggantikan `cv-eye-v3`.** Statusnya: final dan **aktif di layanan** sebagai indikasi dengan batasan (lihat bagian Batasan), bukan penentu keamanan pangan. Layanan memuat berkas ONNX dari `KRIO_FRESHNESS_MODEL` (bawaan `$KRIO_DATA_DIR/models/cv-eye-v4.onnx`) dan hanya memakainya jika SHA-256 berkas sama dengan [metadata model aktif](../metadata.json). Jika berkas tidak ada atau tidak cocok, foto tetap disimpan tanpa klasifikasi.
 
 | Hal | Isi |
 |---|---|
@@ -25,10 +25,10 @@ Pembandingnya model yang sama yang dilatih di Dataset D saja: pada dua ujian yan
 
 Tidak ada foto di tabel ini yang dipakai melatih. Ambang 0,5 ditetapkan sebelum uji. Peluang berasal dari berkas ONNX.
 
-| Ujian | Foto (segar / tidak) | Akurasi | **Macro-F1** | Akurasi seimbang | AUC | Segar tertangkap | Tidak segar tertangkap | Tebak mayoritas (akurasi / macro-F1) |
+| Ujian | Foto (segar / tidak) | Akurasi | **Macro-F1** | Akurasi seimbang | AUC | Segar tertangkap | Tidak segar tertangkap | Mayoritas data latih (akurasi / macro-F1) |
 |---|---|---|---|---|---|---|---|---|
 | C gelombang 1 | 475 (315 / 160) | 66,9% | **0,610** | 0,606 | 0,706 | 80% | 41% | 66,3% / 0,399 |
-| D (mata) | 2.503 (776 / 1.727) | 74,6% | **0,682** | 0,672 | 0,775 | 48% | 87% | 69,0% / 0,408 |
+| D (mata) | 2.503 (776 / 1.727) | 74,6% | **0,682** | 0,672 | 0,775 | 48% | 87% | 31,0% / 0,237 |
 | MFED | 4.052 (2.579 / 1.473) | 60,3% | **0,581** | 0,583 | 0,616 | 66% | 51% | 63,6% / 0,389 |
 | Dataset mata baru (tambahan) | 814 (431 / 383) | 50,1% | **0,442** | 0,522 | 0,519 | 17% | 88% | 52,9% / 0,346 |
 
@@ -40,6 +40,30 @@ Matriks kebingungan, histogram peluang, dan foto uji lengkap dengan label benar 
 - salinan notebook dengan output tiap sel: [`29_model_final_v4_hasil.ipynb`](../../../notebooks/hasil/29_model_final_v4_hasil.ipynb). Output disusun ulang dari log, kartu, prediksi, dan gambar run Kaggle yang asli (penjelasannya di sel pertama), karena berkas yang sudah dijalankan tidak bisa diunduh lewat CLI
 - log eksekusi asli notebook di Kaggle (jumlah foto, selisih ONNX, waktu, SHA-256): [`cv-eye-v4-log-pelatihan.txt`](cv-eye-v4-log-pelatihan.txt)
 - galeri lengkap semua foto tiga dataset utama (zip, tidak ada di git karena besar) adalah keluaran notebook di Kaggle.
+
+## Kepatuhan aturan PRD §12.5
+
+| Uji | Foto | cv-eye-v4 macro-F1 / akurasi | Mayoritas macro-F1 / akurasi | HSV macro-F1 / akurasi | Hasil |
+|---|---:|---:|---:|---:|---|
+| Dataset C gelombang 1, uji utama | 475 | **0,610 / 66,9%** | 0,399 / 66,3% | 0,542 / 63,2% | **LOLOS** |
+| Dataset D, potongan mata | 2.503 | **0,682 / 74,6%** | 0,237 / 31,0% | 0,491 / 49,1% | **LOLOS** |
+
+Ketiga metode dinilai pada berkas dan label biner yang sama dari
+[`cv-eye-v4-predictions.csv`](cv-eye-v4-predictions.csv). Pembanding mayoritas
+memakai kelas terbanyak dari 3.915 foto latih Dataset C periode 2–3, yaitu
+`segar`. Pembanding HSV memakai histogram warna dan regresi logistik dari
+[`baselines.py`](../../../cv/baselines.py). Kekuatan regularisasi 10 dipilih
+berdasarkan macro-F1 pada 474 foto validasi C. Setelah pemilihan, HSV dilatih
+ulang pada seluruh periode 2–3. Foto C diverifikasi terhadap manifes sumber dan
+potongan D diambil dari hasil persiapan Dataset D dengan manifes yang sama.
+Label D memakai agregat organoleptik per spesies dan hari pada ikan lain yang
+disimpan bersama ikan yang difoto. Metrik dihitung dengan
+[`metrics.summarize`](../../../cv/metrics.py).
+
+Model melampaui kedua pembanding pada macro-F1, metrik utama PRD. Set C
+gelombang 1 dan D dipakai memilih model dari banyak kandidat, sehingga hasil
+dapat optimistis. Evaluasi pada foto ponsel pengguna KRIO dan uji mutu per ikan
+masih diperlukan.
 
 ## Batasan
 

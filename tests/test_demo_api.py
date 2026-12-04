@@ -33,7 +33,7 @@ def test_checked_in_openapi_matches_the_application():
 
 
 @pytest.fixture(scope="module")
-def database():
+def database(tmp_path_factory):
     dsn = os.getenv("KRIO_TEST_DATABASE_URL")
     if not dsn:
         pytest.skip("Set KRIO_TEST_DATABASE_URL to a migrated, empty test database")
@@ -42,6 +42,7 @@ def database():
             ("DATABASE_URL", dsn),
             ("JWT_SECRET_KEY", JWT_SECRET),
             ("KRIO_DEVICE_SECRET", DEVICE_SECRET),
+            ("KRIO_DATA_DIR", str(tmp_path_factory.mktemp("krio-api"))),
         ):
             env.setenv(key, value)
 
@@ -296,34 +297,57 @@ def test_cooling_failure_and_door_opening_reach_shipment_timeline(client, databa
 
 
 def test_predicted_excursion_is_raised_before_the_limit_is_crossed(client, database):
-    auth = headers(client)
+    from services.alerting.scanner import scan
+    from services.api.forecasts import refresh_forecasts
 
-    class Rising:
-        def residuals(self, readings, **_):
-            return []
+    auth = headers(client)
+    device, shipment = _replace_readings(database, "KRIO-0002", [3.0] * 15)
+    with database, database.cursor() as cur:
+        cur.execute("""
+            UPDATE readings SET ts = ts - interval '15 minutes' WHERE device_id = %s
+            """, (device,))
+        cur.execute("DELETE FROM forecasts WHERE device_id = %s", (device,))
+        cur.execute("SELECT max(ts) FROM readings WHERE device_id = %s", (device,))
+        issued_base = cur.fetchone()[0]
+
+    class Fixed:
+        peak = 4.812
 
         def forecast(self, readings, **_):
-            now = max(ts for ts, _ in readings)
-            return [{"issued_at": now, "target_ts": now + timedelta(minutes=30), "horizon_min": 30,
-                     "predicted_c": 4.8, "model_version": "lgbm-forecast-v1"}]
+            issued = max(ts for ts, _ in readings)
+            peak = self.peak if readings[-1][1] == 3.0 else 3.25
+            return [{"issued_at": issued, "target_ts": issued + timedelta(minutes=30), "horizon_min": 30,
+                     "predicted_c": peak, "model_version": "lgbm-forecast-v1"}]
 
-    device, _ = _replace_readings(database, "KRIO-0002", [3.0] * 15)
-    from services.alerting import scanner
+    model = Fixed()
+    with database:
+        refresh_forecasts(database, model, now=issued_base)
+        scan(database, now=issued_base)
+    url = f"/api/shipments/{shipment}/forecast"
+    shown = client.get(url, headers=auth).json()
+    stored = client.get("/api/forecasts", params={"device_id": device}, headers=auth).json()
+    hazard = next(row for row in stored if row["issued_at"] == shown["issued_at"])
+    matching = [a for a in client.get("/api/alerts", headers=auth).json()
+                if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
+    assert len(matching) == 1 and matching[0]["severity"] == "warning"
+    found = matching[0]
+    assert shown["items"][0]["predicted_c"] == hazard["predicted_c"]
+    assert f"diprediksi {hazard['predicted_c']:.2f} °C" in found["message"]
+    assert datetime.fromisoformat(found["predicted_for"]) == datetime.fromisoformat(hazard["target_ts"])
 
-    original = scanner.forecast_model
-    scanner.forecast_model = lambda: Rising()
-    try:
-        scan_now()
-        scan_now()
-    finally:
-        scanner.forecast_model = original
-    found = [a for a in client.get("/api/alerts", headers=auth).json()
-             if a["device_id"] == device and a["kind"] == "PREDICTED_EXCURSION"]
-    assert len(found) == 1 and found[0]["severity"] == "warning"
-    assert found[0]["predicted_for"] is not None
-    raised_at = datetime.fromisoformat(found[0]["raised_at"])
-    predicted_for = datetime.fromisoformat(found[0]["predicted_for"])
-    assert predicted_for == raised_at + timedelta(minutes=30)
+    for attempt in (1, 2):
+        issued = issued_base + timedelta(minutes=5 * attempt)
+        with database, database.cursor() as cur:
+            cur.execute("""
+                INSERT INTO readings (device_id, ts, shipment_id, seq, temp_c)
+                VALUES (%s, %s, %s, %s, 3.25)
+                """, (device, issued, shipment, 20 + attempt))
+            refresh_forecasts(database, model, now=issued)
+            scan(database, now=issued)
+            scan(database, now=issued)
+        state = next(a for a in client.get("/api/alerts?status=all", headers=auth).json() if a["id"] == found["id"])
+        assert (state["resolved_at"] is not None) == (attempt == 2)
+        assert state["acked_by"] is None
 
 
 def test_shelf_life_state_is_updated_and_served(client, database):
@@ -430,11 +454,12 @@ def test_ingest_skips_other_sources_while_device_is_simulated(client, database, 
 
     code = "KRIO-0001"
     run = simulation.Run(
-        id=uuid.uuid4(), tenant_id="t", device_id="d", device_code=code,
+        id=uuid.uuid4(), tenant_id="t", device_id=str(uuid.uuid4()), device_code=code,
         device_label=code, link="cellular", mode="normal",
     )
-    monkeypatch.setitem(simulation._runs, "t", run)
-    now = datetime.now(timezone.utc)
+    with simulation.registry(update=True) as runs:
+        runs["t"] = {"view": run.view().model_dump(mode="json"), "pid": os.getpid(), "stop_requested": False}
+    now = datetime.now(timezone.utc).replace(microsecond=0)
     auth = device_headers(code)
 
     background = build_payload(DeviceConfig(code), now, 1, 3.0)
@@ -445,7 +470,11 @@ def test_ingest_skips_other_sources_while_device_is_simulated(client, database, 
     sim_auth = {**auth, simulation.SOURCE_HEADER: simulation.SOURCE_SIMULATION}
     assert client.post("/api/ingest", json=simulated, headers=sim_auth).status_code == 201
 
+    with database, database.cursor() as cur:
+        cur.execute("SELECT time_scale FROM readings WHERE device_id = %s AND ts = %s", (seed_id(code), now + timedelta(seconds=1)))
+        assert cur.fetchone()[0] == simulation.SPEED
     run.state = "finished"
+    simulation.publish(run)
     assert client.post("/api/ingest", json=background, headers=auth).status_code == 201
 
 
@@ -565,7 +594,12 @@ def test_forecast_job_stores_rows_once_per_reading_and_serves_them(client, datab
     assert main.refresh_forecasts_once() in (0, None)
 
     monkeypatch.setattr(main, "forecast_model", lambda: Fixed())
-    main.refresh_forecasts_once()
+    for _ in range(100):
+        if main.refresh_forecasts_once() is not None:
+            break
+        time.sleep(0.02)
+    else:
+        pytest.fail("Forecast refresh never obtained its lock")
     assert main.refresh_forecasts_once() in (0, None)  # no new reading, no new forecast
 
     auth = headers(client)
@@ -1057,6 +1091,7 @@ def test_team_user_management(client, database):
     assert client.delete(f"/api/users/{new_viewer['id']}", headers=owner_h).status_code == 204
 
 
+
 def test_shipment_backfill_cursor_and_finishing(client, database):
     auth = headers(client)
     other = headers(client, "other@test.local")
@@ -1367,3 +1402,73 @@ def test_pdf_discrepancy_matches_frontend_thresholds():
     assert discrepancy_note("segar", False, 40) is None
     assert discrepancy_note("sangat_segar", False, 39.99).startswith("Estimasi suhu")
     assert discrepancy_note("unknown", False, 39.99) is None
+
+
+def test_new_shipment_residual_without_a_worker_local_simulation(client, database):
+    """Only the sending worker owns the demo. The scanning worker sees persisted readings."""
+    from services.alerting.scanner import scan
+
+    auth = headers(client)
+    device = client.post("/api/devices", headers=auth, json={
+        "device_id": "KRIO-RESIDUAL", "label": "Boks baru", "link_type": "cellular",
+    }).json()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    started = now - timedelta(minutes=15)
+    shipment = client.post("/api/shipments", headers=auth, json={
+        "device_id": device["id"], "product_id": client.get("/api/products", headers=auth).json()[0]["id"],
+        "origin": "Gudang", "destination": "Pasar", "started_at": started.isoformat(),
+    }).json()
+
+    for minute in range(0, 76, 5):
+        measured = 2.0 if minute <= 30 else 2.0 + (minute - 30) * 0.32
+        ts = started + timedelta(minutes=minute / 20)
+        with database, database.cursor() as cur:
+            cur.execute("""
+                INSERT INTO readings (device_id, shipment_id, ts, seq, temp_c, simulated, time_scale)
+                VALUES (%s, %s, %s, %s, %s, true, 20)
+                """, (device["id"], shipment["id"], ts, minute // 5, measured))
+            scan(database, now=ts)
+
+    with database, database.cursor() as cur:
+        cur.execute("""
+            SELECT min(raised_at) FROM alerts
+            WHERE shipment_id = %s AND severity = 'critical' AND message LIKE '%%kegagalan pendingin terduga%%'
+            """, (shipment["id"],))
+        first = cur.fetchone()[0]
+    assert first is not None
+    assert (first - started) * 20 < timedelta(minutes=60)
+
+
+def test_shelf_life_integrates_each_interval_on_its_reading_clock(client, database):
+    from services.shelflife.kinetics import KineticParams, accumulate_decay
+    from services.shelflife.repository import load_state
+
+    auth = headers(client)
+    product = client.get("/api/products", headers=auth).json()[0]
+    params = KineticParams.from_product(product)
+    start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=20)
+    series = [(start + timedelta(minutes=i), temperature) for i, temperature in enumerate([2.0, 2.5, 3.0])]
+    states = []
+    for scale in (1, 20):
+        device = client.post("/api/devices", headers=auth, json={
+            "device_id": f"KRIO-LIFESCALE-{scale}", "label": "Boks umur simpan", "link_type": "cellular",
+        }).json()
+        shipment = client.post("/api/shipments", headers=auth, json={
+            "device_id": device["id"], "product_id": product["id"],
+            "origin": "Gudang", "destination": "Pasar", "started_at": start.isoformat(),
+        }).json()
+        with database, database.cursor() as cur:
+            for seq, (ts, temp_c) in enumerate(series):
+                cur.execute("""
+                    INSERT INTO readings (device_id, shipment_id, ts, seq, temp_c, simulated, time_scale)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """, (device["id"], shipment["id"], ts, seq, temp_c, scale != 1, scale))
+            cur.execute("SELECT tenant_id FROM shipments WHERE id = %s", (shipment["id"],))
+            tenant = cur.fetchone()[0]
+            _, state = load_state(cur, shipment["id"], tenant)
+            states.append(state)
+    real, simulated = states
+    assert real.accumulated_decay == accumulate_decay(series, params)
+    assert simulated.accumulated_decay == pytest.approx(real.accumulated_decay * 20)
+    assert simulated.remaining_pct < real.remaining_pct
+    assert simulated.mkt_c == real.mkt_c

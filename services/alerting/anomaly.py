@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -27,6 +28,7 @@ from .rules import (
 )
 
 CONFIG_PATH = Path(__file__).with_name("anomaly_config.json")
+FORECAST_FRESH = timedelta(minutes=25)
 RECENT = timedelta(minutes=15)
 """Hanya kejadian yang terdeteksi pada rentang terbaru yang diterbitkan."""
 
@@ -108,20 +110,15 @@ def residual_detections(
 
 
 def predicted_excursion(
-    readings: list[tuple[datetime, float]],
-    model,
+    forecasts: Sequence[dict],
+    current: float,
     thresholds: ThresholdRange,
     device_label: str,
-    started_at: datetime,
-    start_temp_c: float | None,
 ) -> AlertDraft | None:
-    """Peringatan dini: suhu kini aman tetapi prediksi keluar dari rentang produk."""
-    if not readings:
-        return None
-    current = max(readings, key=lambda row: row[0])[1]
+    """Assess the same published forecast rows that the dashboard displays."""
     if thresholds.deviation_c(current) > 0:
         return None
-    for row in model.forecast(readings, started_at=started_at, start_temp_c=start_temp_c):
+    for row in forecasts:
         predicted = row["predicted_c"]
         if thresholds.deviation_c(predicted) == 0:
             continue

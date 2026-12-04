@@ -82,6 +82,29 @@ class ThresholdAlertTest(unittest.TestCase):
         self.assertIsNotNone(draft)
 
 
+    def test_escalation_respects_simulated_time_and_cooldown(self):
+        from alerting.rules import ThresholdAlert
+
+        first = evaluate_threshold(4.2, T0, IKAN_SEGAR, "Boks")
+        self.assertEqual(first.severity, "warning")
+        last = ThresholdAlert(T0, "warning", 0.2)
+        self.assertIsNone(evaluate_threshold(
+            9.5, T0 + timedelta(seconds=29), IKAN_SEGAR, "Boks", last_alert=last, time_scale=20,
+        ))
+        self.assertIsNone(evaluate_threshold(
+            6, T0 + timedelta(seconds=30), IKAN_SEGAR, "Boks", last_alert=last, time_scale=20,
+        ))
+        critical = evaluate_threshold(
+            9.5, T0 + timedelta(seconds=35), IKAN_SEGAR, "Boks", last_alert=last, time_scale=20,
+        )
+        self.assertEqual(critical.severity, "critical")
+        self.assertIn("9.50 °C", critical.message)
+        increased = evaluate_threshold(
+            6.3, T0 + timedelta(minutes=10), IKAN_SEGAR, "Boks", last_alert=last,
+        )
+        self.assertEqual(increased.severity, "warning")
+
+
 class OfflineAlertTest(unittest.TestCase):
     def test_perangkat_yang_baru_mengirim_tidak_memicu_peringatan(self):
         self.assertIsNone(

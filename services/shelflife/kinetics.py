@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Iterable, Sequence
+from typing import Iterable, Mapping, Sequence
 
 GAS_CONSTANT = 8.314          # J/(mol·K), sesuai PRD §13.1
 KELVIN_OFFSET = 273.15
@@ -64,11 +64,15 @@ def decay_rate_per_h(temp_c: float, params: KineticParams) -> float:
     return rate_factor(temp_c, params) / params.shelf_life_ref_h
 
 
-def accumulate_decay(readings: Iterable[Reading], params: KineticParams, d0: float = 0.0) -> float:
+def accumulate_decay(
+    readings: Iterable[Reading], params: KineticParams, d0: float = 0.0,
+    *, time_scales: Mapping[datetime, float] | None = None,
+) -> float:
     """Menghitung D = d0 + integral k(T) dt dengan aturan trapesium.
 
     - ``readings`` boleh tidak berurutan: diurutkan menurut ``ts``, bukan waktu
       terima, agar data ``buffered`` (F6) jatuh di posisi kronologis yang benar.
+    - Skala waktu pembacaan yang lebih baru diterapkan pada setiap selang.
     - Stempel waktu kembar dibuang (sisa satu, yang terakhir muncul).
     - Celah tanpa data (zona tanpa sinyal) diinterpolasi linear antar dua
       pembacaan terdekat — asumsi yang harus disebut di laporan.
@@ -81,6 +85,8 @@ def accumulate_decay(readings: Iterable[Reading], params: KineticParams, d0: flo
     d = d0
     for (t1, c1), (t2, c2) in zip(ordered, ordered[1:]):
         dt_h = (t2 - t1).total_seconds() / 3600.0
+        if time_scales:
+            dt_h *= time_scales.get(t2, 1.0)
         d += 0.5 * (decay_rate_per_h(c1, params) + decay_rate_per_h(c2, params)) * dt_h
     return d
 

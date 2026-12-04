@@ -12,6 +12,7 @@ import { DataQualityCard } from "@/components/DataQualityCard";
 import { DeviceMiniMap } from "@/components/DeviceMiniMap";
 import {
   ForecastFacts,
+  consecutiveBreachStart,
   ForecastLegend,
   freshForecasts,
   useForecasts,
@@ -279,7 +280,17 @@ function Detail() {
                 </p>
               </div>
             </div>
-            <ForecastFacts rows={forecasts.data} min={d.temp_min_c} max={d.temp_max_c} stale={stale} />
+            <ForecastFacts
+                rows={forecasts.data}
+                min={d.temp_min_c}
+                max={d.temp_max_c}
+                currentTemp={d?.temp_c ?? null}
+                breachedSince={consecutiveBreachStart(
+                  measured, d.temp_min_c, d.temp_max_c, d?.reading_at ?? null,
+                  timeRange.bucket, staleThresholdMs(d?.link_type),
+                )}
+                stale={stale}
+              />
           </section>
 
           <DataQualityCard deviceId={d.id} />

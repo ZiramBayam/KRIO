@@ -215,6 +215,7 @@ export default function SimulationPage() {
           <p className="page-subtitle">
             Pilih boks dan kejadian, lalu lihat bagaimana KRIO merespons. Satu jam simulasi selesai dalam sekitar 3 menit.
           </p>
+          <p className="field-hint">Ini simulasi untuk demo, bukan bukti akurasi model.</p>
         </div>
         <span className="chip">
           <Clock size={14} />

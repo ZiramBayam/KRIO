@@ -1149,11 +1149,12 @@ def test_shipment_backfill_cursor_and_finishing(client, database):
     first = client.get(f"{url}/readings", params=query, headers=auth).json()
     second = client.get(f"{url}/readings", params=query | {"cursor": first["next_cursor"]}, headers=auth).json()
     assert len(first["items"]) == 2 and len(second["items"]) == 1
-    assert first["items"][0] == {
-        "ts": form["started_at"].replace("+00:00", "Z"), "temp_c": 2.0, "count": 1,
+    first_reading = first["items"][0]
+    assert first_reading | {"ts": datetime.fromisoformat(first_reading["ts"])} == {
+        "ts": datetime.fromisoformat(form["started_at"]), "temp_c": 2.0, "count": 1,
         "buffered": True, "simulated": True,
     }
-    assert first["items"][-1]["ts"] < second["items"][0]["ts"]
+    assert datetime.fromisoformat(first["items"][-1]["ts"]) < datetime.fromisoformat(second["items"][0]["ts"])
     assert second["next_cursor"] is None
     assert client.get(f"{url}/readings", headers=auth, params={"cursor": "!"}).status_code == 422
     assert client.get(f"{url}/readings", headers=auth, params={

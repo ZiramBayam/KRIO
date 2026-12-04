@@ -55,21 +55,28 @@ function Detail() {
   const [endChanged, setEndChanged] = useState(false);
   const [finishError, setFinishError] = useState("");
   const [downloading, setDownloading] = useState(false);
+  const [reportSize, setReportSize] = useState<{ shipmentId: string; bytes: number } | null>(null);
 
   async function downloadReport() {
     if (!id) return;
     setDownloading(true);
     setFailure("");
+    setReportSize(null);
     try {
       const response = await apiResponse(`/shipments/${encodeURIComponent(id)}/report`);
-      const url = URL.createObjectURL(await response.blob());
+      const pdf = await response.blob();
+      const url = URL.createObjectURL(pdf);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `krio-${id}.pdf`;
+      const filename = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1];
+      link.download = filename ?? `krio-${id}${active ? "-sementara" : ""}.pdf`;
       link.click();
+      setReportSize({ shipmentId: id, bytes: pdf.size });
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "Laporan belum dapat diunduh.");
+      setFailure(error instanceof ApiError && error.status === 404
+        ? "Laporan tidak ditemukan."
+        : "Laporan belum bisa dibuat, coba lagi.");
     } finally {
       setDownloading(false);
     }
@@ -321,8 +328,15 @@ function Detail() {
             </div>
             <button type="button" className="btn-ghost" disabled={downloading} onClick={downloadReport}>
               <FileDown size={15} />
-              <span>{downloading ? "Menyiapkan PDF..." : "Unduh laporan PDF"}</span>
+              <span>{downloading ? "Menyiapkan PDF..." : active ? "Unduh laporan sementara" : "Unduh laporan PDF"}</span>
             </button>
+            {reportSize?.shipmentId === id && (
+              <small className="field-hint" role="status">
+                {new Intl.NumberFormat("id-ID", { maximumFractionDigits: 1 }).format(
+                  reportSize.bytes / (reportSize.bytes >= 1024 * 1024 ? 1024 * 1024 : 1024),
+                )} {reportSize.bytes >= 1024 * 1024 ? "MB" : "KB"}
+              </small>
+            )}
           </div>
         )}
       </div>

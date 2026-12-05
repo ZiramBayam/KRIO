@@ -60,14 +60,18 @@ Konektivitas dirancang hybrid: LoRaWAN untuk titik statis seperti cold storage, 
 
 ## Tampilan demo
 
-Tangkapan layar berikut diambil dari demo di VPS pada 30 November 2026.
+Tangkapan layar berikut diambil dari situs demo [krio.scientivan.dev](https://krio.scientivan.dev/) pada 5 Desember 2026.
 
 | | |
 |---|---|
-| ![Halaman Pemantauan]({{ '/docs/demo/bukti/04-dashboard.jpg' | relative_url }}) | ![Detail boks dengan prediksi suhu]({{ '/docs/demo/bukti/06-prediksi-suhu.jpg' | relative_url }}) |
-| Pemantauan: data emulator terbaca real-time dari database | Detail boks: garis dan kartu prediksi 30 dan 60 menit |
-| ![Panel Simulasi]({{ '/docs/demo/bukti/05-simulasi-pintu-dibuka.jpg' | relative_url }}) | ![Halaman masuk]({{ '/docs/demo/bukti/02-login.jpg' | relative_url }}) |
-| Simulasi: skenario pintu dibuka memicu alert | Halaman masuk yang disajikan dari VPS lewat HTTPS |
+| ![Beranda situs demo]({{ '/docs/demo/tampilan/01-beranda.jpg' | relative_url }}) | ![Simulasi prediksi suhu saat pendingin gagal]({{ '/docs/demo/tampilan/02-simulasi-prediksi.jpg' | relative_url }}) |
+| Beranda: pantau suhu boks ikan dari gudang hingga tujuan | Simulasi prediksi suhu: pada kondisi pendingin gagal, prakiraan 30 dan 60 menit melewati ambang 4 °C (data ilustrasi) |
+| ![Dasbor armada]({{ '/docs/demo/tampilan/04-dasbor-armada.jpg' | relative_url }}) | ![Detail pengiriman]({{ '/docs/demo/tampilan/05-detail-pengiriman.jpg' | relative_url }}) |
+| Dasbor armada: suhu rata-rata, kepatuhan, peta armada, dan pengiriman aktif | Detail pengiriman: status, peringatan kritis, tindakan selesaikan atau batalkan, dan grafik suhu |
+| ![Daftar peringatan]({{ '/docs/demo/tampilan/06-peringatan.jpg' | relative_url }}) | ![Halaman masuk]({{ '/docs/demo/tampilan/03-masuk.jpg' | relative_url }}) |
+| Peringatan: tingkat keparahan, saran tindakan, dan tombol tandai ditangani; alert hasil simulasi diberi label "Simulasi" | Halaman masuk untuk akun Pemilik, Admin, dan Hanya lihat |
+
+Tangkapan layar bukti dari 30 November 2026 ada di halaman [Demo dan deployment]({{ '/dokumentasi/demo-dan-deployment' | relative_url }}).
 
 ## Status proyek
 
